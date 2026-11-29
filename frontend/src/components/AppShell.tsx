@@ -9,9 +9,11 @@ import { storageLow, useStorageInfo } from '../lib/offline/storage'
 import { initials } from '../lib/format'
 import AlertsBell from './AlertsBell'
 import OrdersButton from './OrdersButton'
+import { PinIdleLock } from './PinIdleLock'
 import { Button, Icon, Modal, Spinner, useToast } from './ui'
 import { useGuide } from './guide'
 import { APP_NAME } from '../lib/brand'
+import { getPinDevice } from '../lib/pinDevice'
 
 export interface NavItem {
   to: string
@@ -43,7 +45,7 @@ const TITLES: Record<string, string> = {
   '/caja': 'Caja',
   '/inventario': 'Inventario',
   '/mas': 'Más',
-  '/usuarios': 'Usuarios',
+  '/usuarios': 'Empleados',
   '/roles': 'Roles y permisos',
   '/actividad': 'Actividad',
   '/configuracion': 'Configuración',
@@ -293,8 +295,23 @@ export default function AppShell() {
                 <div className="absolute right-0 mt-2 w-64 overflow-hidden rounded-2xl border border-line bg-card shadow-tier3">
                   <div className="border-b border-line-soft px-4 py-3">
                     <div className="truncate text-sm font-semibold">{me.fullName}</div>
-                    <div className="truncate text-xs text-muted">{me.email}</div>
+                    <div className="truncate text-xs text-muted">{me.email ?? 'Entra con PIN'}</div>
                   </div>
+                  {getPinDevice() && (
+                    <button
+                      onClick={async () => {
+                        setMenuOpen(false)
+                        // Mismo negocio y mismo equipo: no se borran las copias locales, solo se cambia de persona.
+                        const n = await pendingCount(me.tenant.id)
+                        if (n > 0) return setLogoutPending(n)
+                        await signOut()
+                        navigate('/login')
+                      }}
+                      className="flex h-11 w-full items-center gap-3 px-4 text-sm font-semibold text-primary hover:bg-canvas"
+                    >
+                      <Icon name="switch_account" className="text-[20px]" /> Cambiar de usuario
+                    </button>
+                  )}
                   <Link to="/perfil" className="flex h-11 items-center gap-3 px-4 text-sm hover:bg-canvas">
                     <Icon name="manage_accounts" className="text-[20px] text-muted" /> Mi cuenta
                   </Link>
@@ -351,6 +368,7 @@ export default function AppShell() {
             </div>
           )}
           <SubscriptionBanner />
+          <PinIdleLock />
           <Outlet />
         </Suspense>
       </main>

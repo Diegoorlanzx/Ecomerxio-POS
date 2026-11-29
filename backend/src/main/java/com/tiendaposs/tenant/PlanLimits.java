@@ -27,8 +27,8 @@ public class PlanLimits {
         Plans.Plan p = plan(tenantId);
         long active = count("SELECT count(*) FROM users WHERE tenant_id = ? AND active", tenantId);
         if (active >= p.maxUsers()) {
-            throw limit("USERS", p, "Tu plan " + p.name() + " permite hasta " + p.maxUsers() + " usuarios activos. "
-                    + "Desactiva uno que ya no use la app o cambia de plan en Más → Suscripción.");
+            throw limit("USERS", p, "Puedes tener hasta " + p.maxUsers() + " empleados activos (contándote a ti). "
+                    + "Desactiva a quien ya no trabaje contigo para agregar a alguien nuevo.");
         }
     }
 

@@ -88,7 +88,7 @@ class PlatformAdminIT extends AbstractIntegrationTest {
         JsonNode pub = body(mvc.perform(get("/api/public/plans")).andExpect(status().isOk()));
         assertThat(pub.findValuesAsText("code")).containsExactly("TIENDA", "NEGOCIO", "PRO");
         assertThat(pub.get(0).get("priceMonthly").asLong()).isEqualTo(39_900);
-        assertThat(pub.get(2).hasNonNull("maxUsers")).isFalse(); // sin límite
+        assertThat(pub.get(2).get("maxUsers").asInt()).isEqualTo(15); // 15 empleados en todos los planes (V48)
         try {
             JsonNode upd = call(put("/api/platform/plans/TIENDA"), "{\"priceMonthly\":45000,\"priceAnnual\":450000,\"maxRegisters\":2,\"maxUsers\":4}");
             assertThat(upd.get("priceMonthly").asLong()).isEqualTo(45_000);
@@ -124,7 +124,7 @@ class PlatformAdminIT extends AbstractIntegrationTest {
             mvc.perform(put("/api/platform/plans/TIENDA").contentType(MediaType.APPLICATION_JSON)
                     .content("{\"priceMonthly\":1,\"priceAnnual\":1}")).andExpect(status().isUnauthorized());
         } finally {
-            call(put("/api/platform/plans/TIENDA"), "{\"priceMonthly\":39900,\"priceAnnual\":399000,\"maxRegisters\":1,\"maxUsers\":3}");
+            call(put("/api/platform/plans/TIENDA"), "{\"priceMonthly\":39900,\"priceAnnual\":399000,\"maxRegisters\":1,\"maxUsers\":15}");
         }
     }
 

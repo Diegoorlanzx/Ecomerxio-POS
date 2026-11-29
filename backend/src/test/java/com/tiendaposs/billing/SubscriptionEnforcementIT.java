@@ -75,17 +75,32 @@ class SubscriptionEnforcementIT extends AbstractIntegrationTest {
         api.post("/api/products", owner, PRODUCT).expect(201);
     }
 
+    @Autowired
+    com.tiendaposs.tenant.PlanCatalog catalog;
+
     @Test
     void usersCannotExceedThePlan() throws Exception {
+        // Hoy todos los planes permiten 15; aquí se baja el de Tienda a 3 para probar el tope sin crear 15 personas.
+        jdbc.update("UPDATE plans SET max_users = 3 WHERE code = 'TIENDA'");
+        catalog.reload();
+        try {
+            usersLimit();
+        } finally {
+            jdbc.update("UPDATE plans SET max_users = 15 WHERE code = 'TIENDA'");
+            catalog.reload();
+        }
+    }
+
+    private void usersLimit() throws Exception {
         jdbc.update("UPDATE tenants SET plan = 'TIENDA' WHERE id = ?", store.tenantId());
-        // Tienda: 3 usuarios activos, contando al dueño.
+        // Tienda (en esta prueba): 3 usuarios activos, contando al dueño.
         newEmployee(store, "CAJERO");
         newEmployee(store, "CAJERO");
         long cajero = roleId(owner, "CAJERO");
         Api.Res r = api.post("/api/users", owner, """
                 {"fullName":"Cuarto","email":"%s@prueba.com","password":"Clave1234","roleIds":[%d]}""".formatted(unique("cuarto"), cajero)).expect(403);
         assertThat(r.json().get("fields").get("planLimit").asText()).isEqualTo("USERS");
-        assertThat(r.json().get("message").asText()).contains("3 usuarios");
+        assertThat(r.json().get("message").asText()).contains("3 empleados");
 
         // Desactivar uno libera el cupo; reactivarlo con el cupo lleno no se puede.
         JsonNode list = api.get("/api/users", owner).expect(200).json();

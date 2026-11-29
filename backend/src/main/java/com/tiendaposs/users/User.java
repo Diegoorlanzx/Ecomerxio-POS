@@ -26,6 +26,10 @@ public class User {
     private int tokenVersion;
     private Instant lastLoginAt;
     private String pinHash;
+    /** HMAC del PIN (ver {@link PinRegistry}): evita que dos personas del negocio tengan el mismo PIN. */
+    private String pinFingerprint;
+    /** Equipo desde el que entró con PIN la última vez. */
+    private String lastLoginDevice;
     private Instant createdAt = Instant.now();
     private Instant updatedAt = Instant.now();
 
@@ -85,6 +89,10 @@ public class User {
     public Instant getCreatedAt() { return createdAt; }
     public String getPinHash() { return pinHash; }
     public void setPinHash(String pinHash) { this.pinHash = pinHash; }
+    public String getPinFingerprint() { return pinFingerprint; }
+    public void setPinFingerprint(String pinFingerprint) { this.pinFingerprint = pinFingerprint; }
+    public String getLastLoginDevice() { return lastLoginDevice; }
+    public void setLastLoginDevice(String lastLoginDevice) { this.lastLoginDevice = lastLoginDevice; }
     public Set<Role> getRoles() { return roles; }
     public void setRoles(Set<Role> roles) { this.roles = roles; }
 }

@@ -28,10 +28,12 @@ public class UserAdminService {
     private final PasswordEncoder encoder;
     private final AuditService audit;
     private final com.tiendaposs.tenant.PlanLimits planLimits;
+    private final PinRegistry pins;
 
     public UserAdminService(UserRepository users, RoleRepository roles, PasswordEncoder encoder, AuditService audit,
-                            com.tiendaposs.tenant.PlanLimits planLimits) {
+                            com.tiendaposs.tenant.PlanLimits planLimits, PinRegistry pins) {
         this.planLimits = planLimits;
+        this.pins = pins;
         this.users = users;
         this.roles = roles;
         this.encoder = encoder;
@@ -48,24 +50,92 @@ public class UserAdminService {
     @Transactional
     public UserDto createUser(CreateUserRequest req) {
         Long tenantId = TenantContext.require();
-        String email = req.email().trim().toLowerCase();
-        if (users.findByEmail(email).isPresent()) {
-            throw ApiException.field("email", "ya está registrado");
+        String email = normEmail(req.email());
+        String pin = blankToNull(req.pin());
+        if (email == null && pin == null) {
+            throw ApiException.field("pin", "ponle un PIN o un correo con contraseña para que pueda entrar");
         }
-        Passwords.validate("password", req.password());
+        if (email != null) {
+            if (users.findByEmail(email).isPresent()) throw ApiException.field("email", "ya está registrado");
+            Passwords.validate("password", req.password());
+        }
+        if (pin != null) {
+            Passwords.validatePin("pin", pin);
+            if (pins.taken(tenantId, pin, null)) throw ApiException.field("pin", "otra persona del negocio ya tiene ese PIN: elige otro");
+        }
         Set<Role> assigned = resolveAssignableRoles(tenantId, req.roleIds());
+        if (pin != null && email == null && assigned.stream().anyMatch(Role::isOwnerRole)) {
+            throw ApiException.field("email", "un dueño necesita correo y contraseña");
+        }
         planLimits.checkUsers(tenantId);
+        User u = newUser(tenantId, req.fullName(), email, req.phone(),
+                email != null ? req.password() : Passwords.randomToken(), pin, assigned);
+        audit.sensitive("USUARIO_CREADO", "USER", u.getId(), "Creó el usuario " + u.getFullName() + " con roles: " + names(assigned)
+                + (email == null ? " (entra con PIN)" : pin != null ? " (correo y PIN)" : ""));
+        return UserDto.of(u);
+    }
+
+    /** Varios empleados con el mismo rol de una vez (3 meseros, 2 en cocina…): entran con un PIN generado. */
+    @Transactional
+    public List<QuickCreated> quickCreate(QuickCreateRequest req) {
+        Long tenantId = TenantContext.require();
+        Set<Role> assigned = resolveAssignableRoles(tenantId, req.roleIds());
+        if (assigned.stream().anyMatch(Role::isOwnerRole)) throw ApiException.field("roleIds", "un dueño necesita correo y contraseña");
+        Set<String> seen = new HashSet<>();
+        for (String n : req.names()) {
+            if (!seen.add(n.trim().toLowerCase())) throw ApiException.field("names", "\"" + n.trim() + "\" está repetido");
+        }
+        List<QuickCreated> out = new ArrayList<>();
+        Set<String> handed = new HashSet<>();
+        for (String n : req.names()) {
+            planLimits.checkUsers(tenantId);
+            String pin = pins.randomFree(tenantId, handed);
+            User u = newUser(tenantId, n, null, null, Passwords.randomToken(), pin, assigned);
+            out.add(new QuickCreated(UserDto.of(u), pin));
+        }
+        audit.sensitive("USUARIO_CREADO", "USER", null, "Creó " + out.size() + (out.size() == 1 ? " usuario" : " usuarios") + " con PIN ("
+                + names(assigned) + "): " + out.stream().map(q -> q.user().fullName()).collect(Collectors.joining(", ")));
+        return out;
+    }
+
+    private User newUser(Long tenantId, String fullName, String email, String phone, String password, String pin, Set<Role> assigned) {
         User u = new User();
         u.setTenantId(tenantId);
         u.setEmail(email);
-        u.setFullName(req.fullName().trim());
-        u.setPhone(blankToNull(req.phone()));
-        u.setPasswordHash(encoder.encode(req.password()));
-        u.setRoles(assigned);
-        u = users.save(u);
-        audit.sensitive("USUARIO_CREADO", "USER", u.getId(),
-                "Creó el usuario " + u.getFullName() + " con roles: " + names(assigned));
+        u.setFullName(fullName.trim());
+        u.setPhone(blankToNull(phone));
+        u.setPasswordHash(encoder.encode(password));
+        if (pin != null) {
+            u.setPinHash(encoder.encode(pin));
+            u.setPinFingerprint(pins.fingerprint(tenantId, pin));
+        }
+        u.setRoles(new HashSet<>(assigned));
+        users.save(u);
+        users.flush();
+        return u;
+    }
+
+    /** El dueño o administrador pone, cambia o quita el PIN de un empleado (el PIN sirve para entrar y para autorizar). */
+    @Transactional
+    public UserDto setUserPin(Long id, SetUserPinRequest req) {
+        User u = findUser(id);
+        guardOwnerTarget(u);
+        String pin = req == null ? null : blankToNull(req.pin());
+        if (pin == null) {
+            if (u.getEmail() == null) throw ApiException.field("pin", "sin correo, el PIN es la única forma de entrar: cámbialo en vez de quitarlo");
+            pins.clear(u);
+            audit.sensitive("PIN_ELIMINADO", "USER", u.getId(), "Quitó el PIN de " + u.getFullName());
+        } else {
+            pins.assign(u, pin, "pin");
+            u.setFailedAttempts(0);
+            u.setLockedUntil(null);
+            audit.sensitive("PIN_CAMBIADO", "USER", u.getId(), "Asignó un PIN nuevo a " + u.getFullName());
+        }
         return UserDto.of(u);
+    }
+
+    private static String normEmail(String email) {
+        return email == null || email.isBlank() ? null : email.trim().toLowerCase();
     }
 
     @Transactional
@@ -73,10 +143,12 @@ public class UserAdminService {
         Long tenantId = TenantContext.require();
         User u = findUser(id);
         guardOwnerTarget(u);
-        String email = req.email().trim().toLowerCase();
-        users.findByEmail(email).filter(other -> !other.getId().equals(u.getId())).ifPresent(other -> {
+        String email = normEmail(req.email());
+        if (email == null && u.getPinHash() == null) throw ApiException.field("email", "sin correo necesita un PIN: ponle uno primero");
+        if (email != null) users.findByEmail(email).filter(other -> !other.getId().equals(u.getId())).ifPresent(other -> {
             throw ApiException.field("email", "ya está registrado");
         });
+        if (email == null && u.isOwner()) throw ApiException.field("email", "un dueño necesita correo y contraseña");
         Set<Role> newRoles = resolveAssignableRoles(tenantId, req.roleIds());
         boolean wasOwner = u.isOwner();
         boolean staysOwner = newRoles.stream().anyMatch(Role::isOwnerRole);

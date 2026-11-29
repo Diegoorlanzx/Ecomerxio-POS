@@ -25,7 +25,7 @@ const SECTIONS: { title: string; tiles: Tile[] }[] = [
   {
     title: 'Administración',
     tiles: [
-      { label: 'Usuarios', help: "Crea una cuenta para cada empleado: así sabes quién vendió, anuló o ajustó. Desde aquí cambias su rol, restableces su contraseña o lo desactivas cuando se va.", text: 'Empleados y accesos', icon: 'group', to: '/usuarios', show: (c) => c('USUARIOS_GESTIONAR') },
+      { label: 'Empleados', help: "Crea una cuenta para cada empleado: así sabes quién vendió, anuló o ajustó. Desde aquí cambias su rol, restableces su contraseña o lo desactivas cuando se va.", text: 'Empleados y accesos', icon: 'group', to: '/usuarios', show: (c) => c('USUARIOS_GESTIONAR') },
       { label: 'Roles y permisos', help: "Define qué puede hacer cada cargo: vender, anular, ver costos, aprobar compras, ver contabilidad… Hay roles listos y puedes crear los tuyos.", text: 'Qué puede hacer cada cargo', icon: 'admin_panel_settings', to: '/roles', show: (c) => c('ROLES_GESTIONAR') || c('USUARIOS_GESTIONAR') },
       { label: 'Actividad', help: "Registro de inicios de sesión y cambios importantes (precios, anulaciones, ajustes de caja), con quién y cuándo. Sirve para auditar.", text: 'Registro de accesos y cambios', icon: 'history', to: '/actividad', show: (c) => c('AUDITORIA_VER') },
       { label: 'Tipo de negocio', help: "Elige qué tipo de negocio tienes y enciende o apaga módulos (fiado, compras, báscula, seriales, tienda en línea…). Lo apagado desaparece del menú.", text: 'Módulos que usa tu tienda', icon: 'category', to: '/negocio', show: () => true },

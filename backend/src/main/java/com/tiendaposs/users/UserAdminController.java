@@ -31,6 +31,18 @@ public class UserAdminController {
         return service.createUser(req);
     }
 
+    @PostMapping("/users/quick")
+    @PreAuthorize("hasAuthority('USUARIOS_GESTIONAR')")
+    public List<QuickCreated> quickCreate(@Valid @RequestBody QuickCreateRequest req) {
+        return service.quickCreate(req);
+    }
+
+    @PostMapping("/users/{id}/pin")
+    @PreAuthorize("hasAuthority('USUARIOS_GESTIONAR')")
+    public UserDto setPin(@PathVariable Long id, @RequestBody(required = false) SetUserPinRequest req) {
+        return service.setUserPin(id, req);
+    }
+
     @PutMapping("/users/{id}")
     @PreAuthorize("hasAuthority('USUARIOS_GESTIONAR')")
     public UserDto update(@PathVariable Long id, @Valid @RequestBody UpdateUserRequest req) {

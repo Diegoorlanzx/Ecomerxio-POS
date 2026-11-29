@@ -27,7 +27,8 @@ export type InvoicingMode = 'OBLIGADO' | 'A_PEDIDO'
 export interface Me {
   id: number
   fullName: string
-  email: string
+  /** null = empleado que entra solo con PIN. */
+  email: string | null
   phone?: string
   owner: boolean
   hasPin: boolean
@@ -66,13 +67,17 @@ export interface RoleRef {
 export interface UserDto {
   id: number
   fullName: string
-  email: string
+  /** null = entra solo con PIN en los equipos del negocio. */
+  email: string | null
+  hasPin: boolean
   phone?: string
   active: boolean
   owner: boolean
   locked: boolean
   roles: RoleRef[]
   lastLoginAt?: string
+  /** Equipo desde el que entró con PIN la última vez. */
+  lastLoginDevice?: string | null
   createdAt: string
 }
 

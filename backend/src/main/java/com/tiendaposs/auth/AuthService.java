@@ -51,6 +51,9 @@ public class AuthService {
     @org.springframework.beans.factory.annotation.Autowired
     private com.tiendaposs.legal.LegalService legal;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.tiendaposs.users.PinRegistry pinRegistry;
+
     public AuthService(UserRepository users, TenantRepository tenants, RoleRepository roles, RoleSeeder roleSeeder,
                        PasswordEncoder encoder, JwtService jwt, AuditService audit,
                        PasswordResetTokenRepository resetTokens, MailService mail,
@@ -211,15 +214,11 @@ public class AuthService {
         }
         String pin = req.pin() == null ? "" : req.pin().trim();
         if (pin.isEmpty()) {
-            user.setPinHash(null);
+            pinRegistry.clear(user);
             audit.sensitive("PIN_ELIMINADO", "USER", user.getId(), "Quitó su PIN de autorización");
             return;
         }
-        if (!pin.matches("[0-9]{4,6}")) throw ApiException.field("pin", "debe tener de 4 a 6 números");
-        if (pin.chars().distinct().count() == 1 || "0123456789".contains(pin) || "9876543210".contains(pin)) {
-            throw ApiException.field("pin", "es demasiado fácil de adivinar");
-        }
-        user.setPinHash(encoder.encode(pin));
+        pinRegistry.assign(user, pin, "pin");
         audit.sensitive("PIN_CAMBIADO", "USER", user.getId(), "Configuró su PIN de autorización");
     }
 

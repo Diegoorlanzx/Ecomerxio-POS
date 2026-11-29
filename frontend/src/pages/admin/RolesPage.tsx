@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Banner, Button, Card, Chip, Field, Icon, Modal, SelectField, Spinner, useToast } from '../../components/ui'
 import { api, ApiError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
@@ -13,6 +14,8 @@ export default function RolesPage() {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<RoleDto | 'new' | null>(null)
   const manage = can('ROLES_GESTIONAR')
+  const manageUsers = can('USUARIOS_GESTIONAR')
+  const navigate = useNavigate()
 
   const load = useCallback(async () => {
     try {
@@ -36,14 +39,25 @@ export default function RolesPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-[22px] font-semibold tracking-tight">Roles y permisos</h2>
-          <p className="text-sm text-muted">Un rol agrupa permisos. Un empleado puede tener varios roles y recibe la suma de sus permisos.</p>
+          <p className="text-sm text-muted">Un rol es un cargo (Mesero, Cajero…) con lo que puede hacer. Un empleado puede tener varios roles y recibe la suma de sus permisos.</p>
         </div>
         {manage && (
-          <Button icon="add" onClick={() => setEditing('new')}>
+          <Button variant="secondary" icon="add" onClick={() => setEditing('new')}>
             Crear rol
           </Button>
         )}
       </div>
+      {manageUsers && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/20 bg-primary-tint px-4 py-3 text-sm">
+          <Icon name="info" className="text-[20px] text-primary" />
+          <p className="min-w-0 flex-1">
+            <b>Aquí no se crean personas.</b> Para darle acceso a un empleado, toca <b>Agregar persona</b> en su cargo, o ve a Empleados.
+          </p>
+          <Button size="sm" variant="soft" icon="group" onClick={() => navigate('/usuarios')}>
+            Ver empleados
+          </Button>
+        </div>
+      )}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {roles.map((r) => (
           <Card key={r.id} className="flex flex-col p-4">
@@ -55,10 +69,16 @@ export default function RolesPage() {
                 </div>
                 {r.description && <p className="mt-1 text-sm text-muted">{r.description}</p>}
               </div>
-              <div className="shrink-0 text-right">
+              <button
+                type="button"
+                disabled={!manageUsers || r.userCount === 0}
+                onClick={() => navigate(`/usuarios?rol=${r.id}`)}
+                title={manageUsers && r.userCount > 0 ? `Ver quién tiene el rol ${r.name}` : undefined}
+                className="shrink-0 rounded-lg px-1.5 py-0.5 text-right enabled:hover:bg-primary-tint disabled:cursor-default"
+              >
                 <div className="num text-lg font-bold">{r.userCount}</div>
-                <div className="text-[10px] font-bold tracking-wide text-muted uppercase">{r.userCount === 1 ? 'usuario' : 'usuarios'}</div>
-              </div>
+                <div className="text-[10px] font-bold tracking-wide text-muted uppercase">{r.userCount === 1 ? 'persona' : 'personas'}</div>
+              </button>
             </div>
             <div className="mt-3 flex items-center gap-2 text-sm text-muted">
               <Icon name="verified_user" className="text-[18px]" />
@@ -67,7 +87,12 @@ export default function RolesPage() {
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line-soft">
               <div className="h-full rounded-full bg-primary" style={{ width: `${(r.permissions.length / Math.max(catalog.length, 1)) * 100}%` }} />
             </div>
-            <div className="mt-4 flex gap-1.5">
+            <div className="mt-auto flex flex-wrap gap-1.5 pt-4">
+              {manageUsers && r.systemCode !== 'DUENO' && (
+                <Button size="sm" icon="person_add" onClick={() => navigate(`/usuarios?nuevo=${r.id}`)}>
+                  Agregar persona
+                </Button>
+              )}
               <Button size="sm" variant={manage && r.editable ? 'soft' : 'ghost'} icon={manage && r.editable ? 'tune' : 'visibility'} onClick={() => setEditing(r)}>
                 {manage && r.editable ? 'Permisos' : 'Ver permisos'}
               </Button>

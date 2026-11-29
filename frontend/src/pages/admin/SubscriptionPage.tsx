@@ -43,9 +43,9 @@ const EVENT: Record<string, string> = {
 }
 
 const SUMMARY: Record<string, string> = {
-  TIENDA: '1 caja y 3 usuarios',
-  NEGOCIO: '3 cajas y 10 usuarios',
-  PRO: 'Cajas y usuarios ilimitados',
+  TIENDA: '1 caja y 15 empleados',
+  NEGOCIO: '3 cajas y 15 empleados',
+  PRO: 'Cajas ilimitadas y 15 empleados',
 }
 
 /** Suscripción de la tienda: estado, planes y pago con Wompi (sin cobro automático: cada pago suma un mes o un año). */
@@ -78,7 +78,7 @@ export default function SubscriptionPage() {
     setPaying(plan)
     try {
       const { widget } = await api<{ widget: WidgetParams; amount: number }>('/subscription/checkout', { method: 'POST', body: { plan, period } })
-      const tx = await openWompiWidget(widget, { email: me?.email, fullName: me?.fullName })
+      const tx = await openWompiWidget(widget, { email: me?.email ?? undefined, fullName: me?.fullName })
       if (!tx) {
         toast('Cerraste la ventana sin pagar.', 'danger')
         return

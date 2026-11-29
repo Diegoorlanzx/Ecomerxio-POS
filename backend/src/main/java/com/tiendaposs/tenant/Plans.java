@@ -19,11 +19,11 @@ public final class Plans {
     public record Plan(String code, String name, long priceMonthly, long priceAnnual, int maxRegisters, int maxUsers) {
     }
 
-    /** Los de la migración V42: sirven solo si la tabla todavía no se ha podido leer. */
+    /** Los de la migración V42 (con el tope de 15 empleados de V48): sirven solo si la tabla todavía no se ha podido leer. */
     static final List<Plan> DEFAULTS = List.of(
-            new Plan("TIENDA", "Tienda", 39_900, 399_000, 1, 3),
-            new Plan("NEGOCIO", "Negocio", 69_900, 699_000, 3, 10),
-            new Plan("PRO", "Pro", 119_900, 1_199_000, UNLIMITED, UNLIMITED));
+            new Plan("TIENDA", "Tienda", 39_900, 399_000, 1, 15),
+            new Plan("NEGOCIO", "Negocio", 69_900, 699_000, 3, 15),
+            new Plan("PRO", "Pro", 119_900, 1_199_000, UNLIMITED, 15));
 
     /** Plan por defecto de quien se registra sin elegir: el recomendado. */
     public static final String DEFAULT = "NEGOCIO";
