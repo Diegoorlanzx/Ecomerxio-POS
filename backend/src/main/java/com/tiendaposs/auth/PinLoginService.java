@@ -251,8 +251,9 @@ public class PinLoginService {
     private String newCode(Long tenantId) {
         String name = tenants.findById(tenantId).map(Tenant::getName).orElse("");
         String plain = Normalizer.normalize(name, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toUpperCase(Locale.ROOT);
-        String cleaned = plain.replaceAll(FILLER, " ").replaceAll("[^A-Z]", "").replaceAll("[OIL]", "");
-        String all = plain.replaceAll("[^A-Z]", "").replaceAll("[OIL]", "");
+        // El prefijo conserva el nombre (FOGO, PANA…) para reconocerlo; solo la parte al azar evita O, I y L.
+        String cleaned = plain.replaceAll(FILLER, " ").replaceAll("[^A-Z]", "");
+        String all = plain.replaceAll("[^A-Z]", "");
         String prefix = cleaned.length() >= 3 ? cleaned : all;
         if (prefix.length() > 4) prefix = prefix.substring(0, 4);
         for (int attempt = 0; attempt < 20; attempt++) {
