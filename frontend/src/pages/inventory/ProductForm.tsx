@@ -5,7 +5,7 @@ import { HelpTip } from '../../components/guide'
 import { CategoryPicker } from '../../components/CategoryPicker'
 import { api, ApiError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
-import { imageToDataUrl, money } from '../../lib/format'
+import { imageToDataUrl, money, parsePesos } from '../../lib/format'
 import { UNIT_LABELS, type Category, type PresentationDto, type ProductDto } from '../../lib/posTypes'
 import type { CatalogItem } from '../../lib/purchasingTypes'
 
@@ -117,7 +117,8 @@ export default function ProductForm({
       categoryId: f.categoryId ? Number(f.categoryId) : undefined,
       unit: f.unit,
       trackStock: f.trackStock,
-      cost: seeCosts ? num(f.cost) : undefined,
+      // Si no se tocó, va el costo original (un promedio como 833.333 no debe leerse como miles).
+      cost: seeCosts ? (product?.cost !== undefined && f.cost === String(product.cost) ? product.cost : parsePesos(f.cost)) : undefined,
       initialStock: product ? undefined : num(f.initialStock),
       stockMin: num(f.stockMin),
       stockMax: num(f.stockMax),

@@ -167,6 +167,7 @@ public final class CatalogDtos {
             String reason) {
     }
 
-    public record ImportResult(int created, int updated, List<String> errors) {
+    /** {@code warnings}: filas que entraron pero quedaron incompletas (p. ej. sin precio de venta). */
+    public record ImportResult(int created, int updated, List<String> errors, List<String> warnings) {
     }
 }

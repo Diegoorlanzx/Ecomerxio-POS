@@ -27,6 +27,7 @@ import { isPractice } from '../../lib/practice'
 import { DishPicker, MoveModal, SplitModal } from './RestaurantParts'
 import { QuickProductModal } from '../inventory/QuickProductModal'
 import type { Floor, ModifierGroupDto } from '../../lib/restaurantTypes'
+import { HandoffModal, HandoffNotice, TableSwitcher } from './HandoffParts'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 type Mode = { kind: 'sale' } | { kind: 'account'; sale: SaleDto }
@@ -130,6 +131,11 @@ export default function PosPage() {
   const [splitOpen, setSplitOpen] = useState(false)
   const [moveOpen, setMoveOpen] = useState(false)
   const [tableBusy, setTableBusy] = useState(false)
+  /** Plano en vivo mientras se atiende una mesa: mesas del mesero a un toque y si la cuenta ya se entregó a caja. */
+  const [floorLive, setFloorLive] = useState<Floor | null>(null)
+  const [handoffOpen, setHandoffOpen] = useState(false)
+  /** Se llegó desde "Entregadas a caja": se abre el cobro apenas se sepa cómo pagó el cliente. */
+  const [chargeWhenReady, setChargeWhenReady] = useState<number | null>(null)
   /** Venta en espera que se quiere traer mientras hay otra en el carrito (se pregunta qué hacer). */
   const [holdChoice, setHoldChoice] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -212,6 +218,29 @@ export default function PosPage() {
     api<Floor>('/restaurant/floor').then((f) => setTipPct(f.tipsEnabled ? Number(f.tipSuggestedPct) : null)).catch(() => {})
   }, [restaurant])
   const groupsOf = useCallback((productId: number) => modGroups.filter((g) => g.productIds.includes(productId)), [modGroups])
+
+  const tableAccountId = restaurant && mode.kind === 'account' && mode.sale.tableId ? mode.sale.id : null
+  const loadFloorLive = useCallback(() => {
+    if (!navigator.onLine) return
+    api<Floor>('/restaurant/floor').then(setFloorLive).catch(() => {})
+  }, [])
+  useEffect(() => {
+    if (!tableAccountId) return
+    loadFloorLive()
+    const t = setInterval(loadFloorLive, 8000)
+    return () => clearInterval(t)
+  }, [tableAccountId, loadFloorLive])
+  const currentHandoff = useMemo(() => {
+    if (!tableAccountId || !floorLive) return null
+    for (const t of floorLive.tables) for (const a of t.accounts) if (a.id === tableAccountId) return a.handoff ?? null
+    return null
+  }, [tableAccountId, floorLive])
+  useEffect(() => {
+    if (chargeWhenReady && chargeWhenReady === tableAccountId && floorLive?.tables.some((t) => t.accounts.some((a) => a.id === chargeWhenReady))) {
+      setChargeWhenReady(null)
+      setCheckout(true)
+    }
+  }, [chargeWhenReady, tableAccountId, floorLive])
 
   const loadAccounts = useCallback(() => {
     if (!navigator.onLine || waiter) return
@@ -766,7 +795,9 @@ export default function PosPage() {
   useEffect(() => {
     const id = Number(searchParams.get('cuenta'))
     if (!id) return
-    void openAccount(id)
+    const charge = searchParams.get('cobrar') === '1' && !waiter
+    if (charge) setFloorLive(null) // que el cobro espere el plano fresco (con lo que entregó el mesero)
+    void openAccount(id).then((ok) => ok && charge && setChargeWhenReady(id))
     setSearchParams({}, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
@@ -829,14 +860,30 @@ export default function PosPage() {
     )
   }
 
-  async function openAccount(id: number) {
+  async function openAccount(id: number): Promise<boolean> {
     try {
       const sale = await api<SaleDto>(`/pos/accounts/${id}`)
       setMode({ kind: 'account', sale })
       setView('sell')
+      return true
     } catch (e) {
       toast(e instanceof ApiError ? e.message : 'No se pudo abrir', 'danger')
       loadAccounts()
+      return false
+    }
+  }
+
+  async function undoHandoff() {
+    if (mode.kind !== 'account') return
+    setTableBusy(true)
+    try {
+      await api(`/restaurant/accounts/${mode.sale.id}/handoff/cancel`, { body: {} })
+      toast('Entrega a caja deshecha: la mesa sigue abierta')
+      loadFloorLive()
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'No se pudo deshacer', 'danger')
+    } finally {
+      setTableBusy(false)
     }
   }
 
@@ -1013,6 +1060,9 @@ export default function PosPage() {
         </div>
       </div>
       <div className="flex-1 overflow-y-auto px-4">
+        {mode.kind === 'account' && restaurant && mode.sale.tableId && floorLive && (
+          <TableSwitcher floor={floorLive} currentId={mode.sale.id} myName={me?.fullName} onOpen={(id) => void openAccount(id)} onFloor={() => (setMode({ kind: 'sale' }), navigate('/mesas'))} />
+        )}
         {mode.kind === 'account' && restaurant && mode.sale.tableId && <TableActions />}
         <CartList lines={lines} totals={totals} currency={currency} onQty={changeQty} onEdit={setEditing} busy={busy} />
       </div>
@@ -1027,10 +1077,17 @@ export default function PosPage() {
           <span className="text-[11px] font-bold tracking-wide text-muted uppercase">Total a pagar</span>
           <span className="num text-[32px] leading-none font-extrabold tracking-tight">{money(totals.total, currency)}</span>
         </div>
-        {waiter ? (
-          <div className="flex items-center gap-2 rounded-xl bg-primary-tint px-3 py-2.5 text-sm font-semibold text-primary-active">
-            <Icon name="info" className="text-[18px]" /> Cuando pidan la cuenta, saca la precuenta: la caja la cobra.
+        {currentHandoff && (
+          <div className="mb-2">
+            <HandoffNotice handoff={currentHandoff} busy={tableBusy} onUndo={undoHandoff} />
           </div>
+        )}
+        {waiter ? (
+          !currentHandoff && (
+            <Button size="lg" className="w-full" icon="payments" disabled={!lines.length || tableBusy} onClick={() => setHandoffOpen(true)}>
+              Cobrar y entregar a caja
+            </Button>
+          )
         ) : (
           <Button size="lg" className="w-full" icon="point_of_sale" disabled={!lines.length || needsShift || busy} onClick={() => startCheckout()} data-guide="pos-cobrar">
             {mode.kind === 'account' ? 'Cobrar cuenta' : 'Cobrar'} <span className="ml-1 hidden text-xs opacity-70 lg:inline">(F4)</span>
@@ -1380,6 +1437,7 @@ export default function PosPage() {
           scale={scale}
           title={mode.kind === 'account' ? `Cobrar cuenta · ${mode.sale.accountLabel}` : 'Cobrar venta'}
           initialCustomer={mode.kind === 'account' ? { name: mode.sale.customerName, docNumber: mode.sale.customerDoc, customerId: mode.sale.customerId } : undefined}
+          handoff={mode.kind === 'account' && currentHandoff ? currentHandoff : undefined}
           offline={!online && mode.kind === 'sale'}
           onClose={() => setCheckout(false)}
           onSubmit={submitCheckout}
@@ -1499,6 +1557,20 @@ export default function PosPage() {
             setSplitOpen(false)
             toast(`La cuenta quedó en ${n} partes iguales: cada una se cobra por aparte`)
             setMode({ kind: 'account', sale: original })
+          }}
+        />
+      )}
+      {handoffOpen && mode.kind === 'account' && data && (
+        <HandoffModal
+          sale={mode.sale}
+          methods={data.settings.paymentMethods.split(',').filter(Boolean)}
+          tipPct={tipPct}
+          onClose={() => setHandoffOpen(false)}
+          onDone={() => {
+            setHandoffOpen(false)
+            toast(`${mode.sale.accountLabel} entregada a caja`)
+            setMode({ kind: 'sale' })
+            navigate('/mesas')
           }}
         />
       )}

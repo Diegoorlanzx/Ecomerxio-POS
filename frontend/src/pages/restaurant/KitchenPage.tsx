@@ -5,9 +5,37 @@ import { qty } from '../../lib/format'
 import { playAlert, setSoundEnabled, soundEnabled, soundUnlocked, unlockSound } from '../../lib/kitchenAlerts'
 import { autoPrintEnabled, groupComandas, printComandas, printWidth, setAutoPrint, setPrintWidth } from '../../lib/kitchenPrint'
 import type { KitchenTicketDto } from '../../lib/restaurantTypes'
+import { useDragDrop } from '../../lib/dragDrop'
 
 type StationTab = 'COCINA' | 'BAR' | 'TODAS'
-const COLUMNS: { status: KitchenTicketDto['status']; title: string; next: KitchenTicketDto['status']; action: string; tone: string }[] = [
+type Column = { status: KitchenTicketDto['status']; title: string; next: KitchenTicketDto['status']; action: string; tone: string }
+const DROP_BAR: { status: KitchenTicketDto['status']; label: string; icon: string }[] = [
+  { status: 'PENDIENTE', label: 'Pendiente', icon: 'hourglass_top' },
+  { status: 'PREPARANDO', label: 'Preparando', icon: 'skillet' },
+  { status: 'LISTO', label: 'Listo', icon: 'room_service' },
+  { status: 'ENTREGADO', label: 'Entregado', icon: 'done_all' },
+]
+
+/** Una comanda en una columna: los platos de la misma mesa, número de comanda y estación que van juntos. */
+interface ComandaGroup {
+  key: string
+  status: KitchenTicketDto['status']
+  cancel: boolean
+  items: KitchenTicketDto[]
+}
+
+function groupTickets(list: KitchenTicketDto[]): ComandaGroup[] {
+  const map = new Map<string, ComandaGroup>()
+  for (const t of list) {
+    const key = `${t.status}|${t.comanda}|${t.station}|${t.saleId ?? `o${t.onlineOrderId}`}|${t.kind}`
+    const g = map.get(key) ?? { key, status: t.status, cancel: t.kind === 'ANULAR', items: [] }
+    g.items.push(t)
+    map.set(key, g)
+  }
+  return [...map.values()]
+}
+
+const COLUMNS: Column[] = [
   { status: 'PENDIENTE', title: 'Pendientes', next: 'PREPARANDO', action: 'Empezar', tone: 'border-warning' },
   { status: 'PREPARANDO', title: 'Preparando', next: 'LISTO', action: 'Listo', tone: 'border-primary' },
   { status: 'LISTO', title: 'Listos para llevar', next: 'ENTREGADO', action: 'Entregado', tone: 'border-success' },
@@ -56,21 +84,26 @@ export default function KitchenPage() {
     return () => clearInterval(id)
   }, [load])
 
-  async function move(t: KitchenTicketDto, status: KitchenTicketDto['status']) {
+  /** Cambia de columna uno o varios platos. Se mueven en pantalla de una vez y, si el servidor falla, se recarga. */
+  async function moveMany(items: KitchenTicketDto[], status: KitchenTicketDto['status']) {
     unlockSound()
     setAudioReady(soundUnlocked())
+    const ids = new Set(items.map((t) => t.id))
+    setTickets((list) => (list ?? []).flatMap((t) => (!ids.has(t.id) ? [t] : status === 'ENTREGADO' ? [] : [{ ...t, status }])))
     try {
-      await api(`/restaurant/kitchen/${t.id}/status`, { body: { status } })
-      load()
+      await api(`/restaurant/kitchen/status`, { body: { ids: [...ids], status } })
+      if (status === 'ENTREGADO') toast(`${items[0]!.tableLabel}: comanda entregada`)
     } catch (e) {
       toast(e instanceof ApiError ? e.message : 'No se pudo cambiar', 'danger')
+    } finally {
+      load()
     }
   }
 
-  function printOne(t: KitchenTicketDto) {
-    const same = (tickets ?? []).filter((x) => x.comanda === t.comanda && x.station === t.station && x.status !== 'ENTREGADO')
-    printComandas([same.length ? same : [t]])
-  }
+  const { drag, start } = useDragDrop<ComandaGroup>((g, target) => {
+    if (target === g.status) return
+    void moveMany(g.items, target as KitchenTicketDto['status'])
+  })
 
   if (error) return <Banner>{error}</Banner>
   if (!tickets) return <Spinner />
@@ -128,70 +161,77 @@ export default function KitchenPage() {
         </button>
       )}
 
+      <p className="flex items-center gap-1.5 text-xs text-muted">
+        <Icon name="drag_pan" className="text-[16px]" /> Arrastra una comanda a otra columna (con el dedo: mantenla presionada un momento). Toca un plato para pasar solo ese.
+      </p>
+
       <div className="grid gap-4 lg:grid-cols-3">
         {COLUMNS.map((col) => {
-          const list = tickets.filter((t) => t.status === col.status)
+          const groups = groupTickets(tickets.filter((t) => t.status === col.status))
+          const count = groups.reduce((s, g) => s + g.items.length, 0)
+          const hot = drag && drag.over === col.status && drag.item.status !== col.status
           return (
-            <section key={col.status} className="space-y-2" data-guide={`cocina-${col.status.toLowerCase()}`}>
-              <h2 className="flex items-center justify-between text-xs font-bold tracking-wider text-muted uppercase">
+            <section
+              key={col.status}
+              data-drop={col.status}
+              className={`min-h-[180px] space-y-2 rounded-2xl p-1.5 transition-colors ${hot ? 'bg-primary-tint ring-2 ring-primary' : drag ? 'ring-1 ring-line ring-dashed' : ''}`}
+              data-guide={`cocina-${col.status.toLowerCase()}`}
+            >
+              <h2 className="flex items-center justify-between px-1 text-xs font-bold tracking-wider text-muted uppercase">
                 {col.title}
-                <span className="num rounded-full bg-line-soft px-2 py-0.5 text-ink">{list.length}</span>
+                <span className="num rounded-full bg-line-soft px-2 py-0.5 text-ink">
+                  {groups.length} {groups.length === 1 ? 'comanda' : 'comandas'} · {count}
+                </span>
               </h2>
-              {list.length === 0 ? (
+              {groups.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-line p-6">
-                  <EmptyState icon="done_all" title="Nada aquí" />
+                  <EmptyState icon="done_all" title={drag ? 'Suelta aquí' : 'Nada aquí'} />
                 </div>
               ) : (
-                list.map((t) => {
-                  const late = t.status !== 'LISTO' && t.minutes >= 15
-                  const cancel = t.kind === 'ANULAR'
-                  return (
-                    <div key={t.id} className="relative">
-                      <button
-                        type="button"
-                        onClick={() => move(t, cancel ? 'ENTREGADO' : col.next)}
-                        className={`w-full rounded-2xl border-l-4 bg-card p-3 pr-12 text-left shadow-tier1 ring-1 ring-line ${cancel ? 'border-danger' : col.tone}`}
-                      >
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-bold">
-                            {t.onlineOrderId && <Icon name="delivery_dining" className="mr-0.5 align-[-3px] text-[15px] text-primary" />}
-                            {t.tableLabel} · comanda {t.comanda}
-                          </span>
-                          <span className={`num font-semibold ${late ? 'text-danger-ink' : 'text-muted'}`}>
-                            <Icon name="schedule" className="mr-0.5 align-[-3px] text-[14px]" />
-                            {t.minutes} min
-                          </span>
-                        </div>
-                        <div className={`mt-1 text-base font-bold ${cancel ? 'text-danger-ink line-through' : ''}`}>
-                          {qty(Number(t.quantity))} × {t.productName}
-                        </div>
-                        {cancel && <Chip tone="danger">{t.onlineOrderId ? 'ANULAR: se canceló el pedido' : 'ANULAR: el mesero lo quitó'}</Chip>}
-                        {t.modifiers && <div className="text-sm text-ink">{t.modifiers}</div>}
-                        {t.note && <div className="mt-0.5 rounded-lg bg-warning-soft px-2 py-1 text-sm font-semibold text-warning-ink">“{t.note}”</div>}
-                        <div className="mt-1 flex items-center justify-between text-xs text-muted">
-                          <span>
-                            {t.waiterName ?? ''} {station === 'TODAS' && <Chip>{t.station === 'BAR' ? 'Bar' : 'Cocina'}</Chip>}
-                          </span>
-                          <span className="font-bold text-primary">{cancel ? 'Entendido' : col.action} →</span>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => printOne(t)}
-                        aria-label={`Imprimir la comanda ${t.comanda}`}
-                        title="Imprimir la comanda"
-                        className="absolute top-8 right-2 flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:bg-line-soft hover:text-ink"
-                      >
-                        <Icon name="print" className="text-[20px]" />
-                      </button>
-                    </div>
-                  )
-                })
+                groups.map((g) => (
+                  <ComandaCard
+                    key={g.key}
+                    group={g}
+                    col={col}
+                    showStation={station === 'TODAS'}
+                    dragging={drag?.item.key === g.key}
+                    onPointerDown={(e) => start(e, g)}
+                    onAdvanceAll={() => moveMany(g.items, g.cancel ? 'ENTREGADO' : col.next)}
+                    onAdvanceOne={(t) => moveMany([t], g.cancel ? 'ENTREGADO' : col.next)}
+                    onPrint={() => printComandas([g.items])}
+                  />
+                ))
               )}
             </section>
           )
         })}
       </div>
+
+      {/* Mientras se arrastra: barra fija abajo con todos los destinos (en el celular las columnas quedan una debajo de otra). */}
+      {drag && (
+        <div className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-4 gap-2 border-t border-line bg-card/95 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-tier3 backdrop-blur">
+          {DROP_BAR.map((d) => (
+            <div
+              key={d.status}
+              data-drop={d.status}
+              className={`flex h-16 flex-col items-center justify-center rounded-xl border-2 text-xs font-bold transition ${
+                drag.over === d.status ? 'scale-105 border-primary bg-primary text-white' : drag.item.status === d.status ? 'border-line text-muted opacity-50' : 'border-dashed border-line text-ink'
+              }`}
+            >
+              <Icon name={d.icon} className="text-[22px]" />
+              {d.label}
+            </div>
+          ))}
+        </div>
+      )}
+      {drag && (
+        <div
+          className="pointer-events-none fixed z-[60] rotate-2 opacity-95 shadow-tier3"
+          style={{ left: drag.x - drag.offsetX, top: drag.y - drag.offsetY, width: drag.width }}
+        >
+          <ComandaBody group={drag.item} showStation={station === 'TODAS'} />
+        </div>
+      )}
 
       {settings && (
         <Modal open title="Impresora de la cocina" onClose={() => setSettings(false)}>
@@ -264,6 +304,109 @@ export default function KitchenPage() {
           </div>
         </Modal>
       )}
+    </div>
+  )
+}
+
+const latest = (g: ComandaGroup) => Math.max(...g.items.map((t) => t.minutes))
+
+/** Contenido de la tarjeta de una comanda (también se usa en la copia que sigue al dedo al arrastrar). */
+function ComandaBody({ group: g, showStation, onAdvanceOne }: { group: ComandaGroup; showStation: boolean; onAdvanceOne?: (t: KitchenTicketDto) => void }) {
+  const first = g.items[0]!
+  const minutes = latest(g)
+  const late = g.status !== 'LISTO' && minutes >= 15
+  const tone = g.cancel ? 'border-danger' : COLUMNS.find((c) => c.status === g.status)?.tone ?? 'border-line'
+  return (
+    <div className={`rounded-2xl border-l-4 bg-card p-3 ring-1 ring-line ${tone}`}>
+      <div className="flex items-center justify-between gap-2 pr-10 text-sm">
+        <span className="min-w-0 truncate font-bold">
+          {first.onlineOrderId && <Icon name="delivery_dining" className="mr-0.5 align-[-3px] text-[16px] text-primary" />}
+          {first.tableLabel} · comanda {first.comanda}
+        </span>
+        <span className={`num shrink-0 text-xs font-semibold ${late ? 'text-danger-ink' : 'text-muted'}`}>
+          <Icon name="schedule" className="mr-0.5 align-[-3px] text-[14px]" />
+          {minutes} min
+        </span>
+      </div>
+      {g.cancel && (
+        <div className="mt-1">
+          <Chip tone="danger">{first.onlineOrderId ? 'ANULAR: se canceló el pedido' : 'ANULAR: el mesero lo quitó'}</Chip>
+        </div>
+      )}
+      <ul className="mt-1.5 divide-y divide-line-soft">
+        {g.items.map((t) => (
+          <li key={t.id}>
+            <button
+              type="button"
+              data-nodrag={onAdvanceOne ? '' : undefined}
+              disabled={!onAdvanceOne}
+              onClick={() => onAdvanceOne?.(t)}
+              className="flex w-full items-start gap-2 rounded-lg py-1.5 text-left enabled:hover:bg-line-soft/60"
+              title={onAdvanceOne ? 'Pasar solo este plato' : undefined}
+            >
+              <span className="num min-w-[2.2rem] rounded-md bg-line-soft px-1.5 text-center text-base font-extrabold">{qty(Number(t.quantity))}</span>
+              <span className="min-w-0 flex-1">
+                <span className={`block text-base leading-tight font-bold ${g.cancel ? 'text-danger-ink line-through' : ''}`}>{t.productName}</span>
+                {t.modifiers && <span className="block text-sm text-ink">{t.modifiers}</span>}
+                {t.note && <span className="mt-0.5 block rounded-md bg-warning-soft px-1.5 py-0.5 text-sm font-semibold text-warning-ink">“{t.note}”</span>}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-1 flex h-8 items-center gap-2 pr-32 text-xs text-muted">
+        <span className="truncate">{first.waiterName ?? ''}</span>
+        {showStation && <Chip>{first.station === 'BAR' ? 'Bar' : 'Cocina'}</Chip>}
+      </div>
+    </div>
+  )
+}
+
+function ComandaCard({
+  group,
+  col,
+  showStation,
+  dragging,
+  onPointerDown,
+  onAdvanceAll,
+  onAdvanceOne,
+  onPrint,
+}: {
+  group: ComandaGroup
+  col: Column
+  showStation: boolean
+  dragging: boolean
+  onPointerDown: (e: React.PointerEvent<HTMLElement>) => void
+  onAdvanceAll: () => void
+  onAdvanceOne: (t: KitchenTicketDto) => void
+  onPrint: () => void
+}) {
+  const label = group.cancel ? 'Entendido' : group.items.length > 1 ? `Todo ${col.action.toLowerCase()}` : col.action
+  return (
+    <div
+      onPointerDown={onPointerDown}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`relative cursor-grab touch-pan-y shadow-tier1 select-none active:cursor-grabbing ${dragging ? 'opacity-30' : ''} rounded-2xl`}
+    >
+      <ComandaBody group={group} showStation={showStation} onAdvanceOne={group.items.length > 1 ? onAdvanceOne : undefined} />
+      <button
+        type="button"
+        data-nodrag
+        onClick={onPrint}
+        aria-label={`Imprimir la comanda ${group.items[0]!.comanda}`}
+        title="Imprimir la comanda"
+        className="absolute top-1.5 right-1.5 flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:bg-line-soft hover:text-ink"
+      >
+        <Icon name="print" className="text-[20px]" />
+      </button>
+      <button
+        type="button"
+        data-nodrag
+        onClick={onAdvanceAll}
+        className="absolute right-2 bottom-2 flex h-9 items-center gap-1 rounded-xl bg-primary-tint px-3 text-xs font-bold text-primary-active hover:bg-primary-soft"
+      >
+        {label} <Icon name="arrow_forward" className="text-[16px]" />
+      </button>
     </div>
   )
 }

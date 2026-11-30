@@ -1,6 +1,30 @@
 /** Fase 10 — Restaurante: tipos del plano de mesas, modificadores y cocina. */
 
-export type TableState = 'LIBRE' | 'OCUPADA' | 'POR_COBRAR' | 'LISTO'
+export type TableState = 'LIBRE' | 'OCUPADA' | 'POR_COBRAR' | 'EN_CAJA' | 'LISTO'
+
+export type TableShape = 'CUADRADA' | 'REDONDA' | 'LARGA'
+
+/** Lo que el mesero cobró en la mesa y entregó a la caja. */
+export interface Handoff {
+  at: string
+  by: string
+  method: string
+  received: number
+  /** Total de la cuenta al entregarla (si después cambió, la caja ve la diferencia). */
+  total: number
+  tip: number | null
+  tipMethod: string | null
+  reference: string | null
+  note: string | null
+}
+
+export interface HandoffItem {
+  accountId: number
+  label: string
+  waiterName: string
+  total: number
+  handoff: Handoff
+}
 
 export interface AccountOnTable {
   id: number
@@ -16,6 +40,7 @@ export interface AccountOnTable {
   pendingToSend: number
   /** El usuario puede abrir la cuenta (el mesero solo abre las suyas). */
   mine: boolean
+  handoff: Handoff | null
 }
 
 export interface DiningTableDto {
@@ -28,6 +53,10 @@ export interface DiningTableDto {
   accounts: AccountOnTable[]
   /** Código del QR de la mesa (pedidos desde la mesa). */
   qrToken: string
+  /** Posición en el plano del salón (% del ancho y del alto); null = sin ubicar. */
+  posX: number | null
+  posY: number | null
+  shape: TableShape
 }
 
 export interface DiningArea {
@@ -137,6 +166,7 @@ export interface StationCategory {
 export const TABLE_STATE: Record<TableState, { label: string; card: string; dot: string }> = {
   LIBRE: { label: 'Libre', card: 'border-line bg-card', dot: 'bg-slate-300' },
   OCUPADA: { label: 'Ocupada', card: 'border-primary/50 bg-primary-tint', dot: 'bg-primary' },
-  POR_COBRAR: { label: 'Por cobrar', card: 'border-warning bg-warning-soft', dot: 'bg-warning' },
+  POR_COBRAR: { label: 'Pidió la cuenta', card: 'border-warning bg-warning-soft', dot: 'bg-warning' },
+  EN_CAJA: { label: 'Entregada a caja', card: 'border-wallet bg-wallet-soft', dot: 'bg-wallet' },
   LISTO: { label: 'Platos listos', card: 'border-success bg-success-soft', dot: 'bg-success' },
 }

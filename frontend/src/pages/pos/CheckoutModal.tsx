@@ -6,6 +6,7 @@ import { CREDIT_STATUS, type CustomerCredit, type PaymentAccount } from '../../l
 import { money } from '../../lib/format'
 import { useAuth } from '../../lib/auth'
 import { DIGITAL_WALLETS, METHOD_ICONS, METHOD_LABELS, type Customer, type InvoicePreference, type Promotion, type StoreSettings } from '../../lib/posTypes'
+import type { Handoff } from '../../lib/restaurantTypes'
 
 export interface CheckoutPayload {
   payments: { method: string; amount: number; reference?: string }[]
@@ -52,6 +53,7 @@ export default function CheckoutModal({
   fixedSaleDiscount = 0,
   initialInvoice = false,
   tipSuggestedPct,
+  handoff,
 }: {
   lines: CartLine[]
   settings: StoreSettings
@@ -72,6 +74,8 @@ export default function CheckoutModal({
   initialInvoice?: boolean
   /** Restaurante: ofrece propina voluntaria con este porcentaje sugerido. */
   tipSuggestedPct?: number
+  /** Restaurante: lo que el mesero cobró en la mesa y entregó a caja (arranca con eso puesto). */
+  handoff?: Handoff
 }) {
   const methods = settings.paymentMethods.split(',').filter(Boolean)
   const [discMode, setDiscMode] = useState<'pct' | 'amount'>('pct')
@@ -89,14 +93,14 @@ export default function CheckoutModal({
   const invoicing = !!me?.invoicingEnabled
   const onDemand = me?.invoicingMode === 'A_PEDIDO'
   const [matches, setMatches] = useState<Customer[]>([])
-  const [method, setMethod] = useState('EFECTIVO')
-  const [tipMode, setTipMode] = useState<'none' | 'suggested' | 'custom'>('none')
-  const [tipCustom, setTipCustom] = useState('')
-  const [tipMethod, setTipMethod] = useState('EFECTIVO')
-  const [amount, setAmount] = useState('')
-  const [reference, setReference] = useState('')
+  const [method, setMethod] = useState(handoff && methods.includes(handoff.method) ? handoff.method : 'EFECTIVO')
+  const [tipMode, setTipMode] = useState<'none' | 'suggested' | 'custom'>(handoff?.tip && tipSuggestedPct !== undefined ? 'custom' : 'none')
+  const [tipCustom, setTipCustom] = useState(handoff?.tip ? String(Math.round(Number(handoff.tip))) : '')
+  const [tipMethod, setTipMethod] = useState(handoff?.tipMethod ?? 'EFECTIVO')
+  const [amount, setAmount] = useState(handoff?.method === 'EFECTIVO' ? String(Math.round(Number(handoff.received))) : '')
+  const [reference, setReference] = useState(handoff?.reference ?? '')
   const [pays, setPays] = useState<Pay[]>([])
-  const [notes, setNotes] = useState('')
+  const [notes, setNotes] = useState(handoff?.note ?? '')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const amountRef = useRef<HTMLInputElement>(null)
@@ -213,6 +217,21 @@ export default function CheckoutModal({
     <Modal open wide title={title} onClose={onClose}>
       <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
         <div className="space-y-3">
+          {handoff && (
+            <div className="flex items-start gap-2 rounded-xl bg-wallet-soft px-3 py-2.5 text-sm text-wallet-ink">
+              <Icon name="payments" className="text-[20px]" />
+              <span>
+                <b>{handoff.by.split(' ')[0]}</b> lo cobró en la mesa: {METHOD_LABELS[handoff.method] ?? handoff.method}
+                {handoff.method === 'EFECTIVO' && <> con {money(Number(handoff.received), currency)}</>}
+                {handoff.tip ? <> y {money(Number(handoff.tip), currency)} de propina</> : null}. Revisa y confirma.
+                {Number(handoff.total) !== totals.total && (
+                  <b className="block text-warning-ink">
+                    La cuenta cambió después de entregarla ({money(Number(handoff.total), currency)} → {money(totals.total, currency)}).
+                  </b>
+                )}
+              </span>
+            </div>
+          )}
           <div className="rounded-2xl bg-navy p-5 text-white">
             <div className="text-[11px] font-bold tracking-[0.08em] text-blue-200 uppercase">Total a pagar</div>
             <div className="num text-[40px] leading-tight font-extrabold tracking-tight">{money(totals.total, currency)}</div>

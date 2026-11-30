@@ -253,6 +253,16 @@ public class KitchenService {
         return toDto(k, now);
     }
 
+    /** Una comanda completa arrastrada a otra columna: todos sus platos cambian juntos (todo o nada). */
+    @Transactional
+    public List<TicketDto> setStatusMany(List<Long> ids, String status) {
+        if (ids == null || ids.isEmpty()) throw ApiException.field("ids", "elige al menos un plato");
+        if (ids.size() > 100) throw ApiException.field("ids", "máximo 100 platos a la vez");
+        List<TicketDto> out = new ArrayList<>();
+        for (Long id : new LinkedHashSet<>(ids)) out.add(setStatus(id, status));
+        return out;
+    }
+
     /** Lo listo de una mesa se entrega de una vez (el mesero lo recoge). */
     @Transactional
     public int deliverReady(Long saleId) {

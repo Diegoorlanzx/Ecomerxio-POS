@@ -92,6 +92,12 @@ public class RestaurantController {
         return restaurant.saveTable(id, r);
     }
 
+    @PutMapping("/layout")
+    public FloorDto saveLayout(@Valid @RequestBody LayoutRequest r) {
+        FloorDto f = restaurant.saveLayout(r);
+        return f.with(reservations.upcomingByTable(com.tiendaposs.tenant.TenantContext.require()));
+    }
+
     @PostMapping("/tables/{id}/qr")
     public TableDto newQr(@PathVariable Long id) {
         return restaurant.newQr(id);
@@ -135,6 +141,24 @@ public class RestaurantController {
         return restaurant.prebill(id);
     }
 
+    @PostMapping("/accounts/{id}/handoff")
+    @PreAuthorize("hasAnyAuthority('POS_VENDER','MESAS_ATENDER')")
+    public SaleDto handoff(@PathVariable Long id, @Valid @RequestBody HandoffRequest r) {
+        return restaurant.handoff(id, r);
+    }
+
+    @PostMapping("/accounts/{id}/handoff/cancel")
+    @PreAuthorize("hasAnyAuthority('POS_VENDER','MESAS_ATENDER')")
+    public SaleDto cancelHandoff(@PathVariable Long id) {
+        return restaurant.cancelHandoff(id);
+    }
+
+    @GetMapping("/handoffs")
+    @PreAuthorize("hasAuthority('POS_VENDER')")
+    public List<HandoffItem> handoffs() {
+        return restaurant.handoffs();
+    }
+
     @PostMapping("/accounts/{id}/move")
     @PreAuthorize("hasAnyAuthority('POS_VENDER','MESAS_ATENDER')")
     public SaleDto move(@PathVariable Long id, @Valid @RequestBody MoveRequest r) {
@@ -174,6 +198,15 @@ public class RestaurantController {
     }
 
     public record StatusRequest(String status) {
+    }
+
+    public record BulkStatusRequest(List<Long> ids, String status) {
+    }
+
+    @PostMapping("/kitchen/status")
+    @PreAuthorize("hasAnyAuthority('COCINA_VER','POS_VENDER')")
+    public List<KitchenService.TicketDto> statusMany(@RequestBody BulkStatusRequest r) {
+        return kitchen.setStatusMany(r.ids(), r.status());
     }
 
     @PostMapping("/kitchen/{id}/status")

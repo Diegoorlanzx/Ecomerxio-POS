@@ -90,11 +90,23 @@ public class RestaurantService {
 
     /** mine = el usuario puede abrir la cuenta (el mesero solo abre las suyas, salvo que maneje todas). */
     public record AccountOnTable(Long id, String label, String waiterName, BigDecimal total, int items, int guests, long minutes,
-                                 boolean prebill, int ready, int cooking, int pendingToSend, boolean mine) {
+                                 boolean prebill, int ready, int cooking, int pendingToSend, boolean mine, Handoff handoff) {
+    }
+
+    /** Lo que el mesero cobró en la mesa y entregó a la caja (null = todavía no). */
+    public record Handoff(Instant at, String by, String method, BigDecimal received, BigDecimal total, BigDecimal tip,
+                          String tipMethod, String reference, String note) {
+        static Handoff of(Sale s) {
+            return s.handoffAt == null ? null : new Handoff(s.handoffAt, s.handoffBy, s.handoffMethod, s.handoffReceived, s.handoffTotal,
+                    s.handoffTip, s.handoffTipMethod, s.handoffReference, s.handoffNote);
+        }
     }
 
     public record TableDto(Long id, Long areaId, String name, int seats, int sortOrder, String state, List<AccountOnTable> accounts,
-                           String qrToken) {
+                           String qrToken, BigDecimal posX, BigDecimal posY, String shape) {
+        static TableDto free(DiningTable tb) {
+            return new TableDto(tb.id, tb.areaId, tb.name, tb.seats, tb.sortOrder, "LIBRE", List.of(), tb.qrToken, tb.posX, tb.posY, tb.shape);
+        }
     }
 
     public record AreaDto(Long id, String name, int sortOrder) {
@@ -122,19 +134,21 @@ public class RestaurantService {
         List<TableDto> out = new ArrayList<>();
         for (DiningTable tb : tables.findByTenantIdAndActiveTrueOrderBySortOrderAscIdAsc(t)) {
             List<AccountOnTable> accs = new ArrayList<>();
-            boolean prebill = false, ready = false;
+            boolean prebill = false, ready = false, handed = false;
             for (Sale s : byTable.getOrDefault(tb.id, List.of())) {
                 var ls = lines.findBySaleIdOrderBySortOrderAscIdAsc(s.id);
                 int items = ls.stream().map(l -> l.quantity).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(0, RoundingMode.UP).intValue();
                 int pending = (int) ls.stream().filter(l -> l.quantity.compareTo(l.sentQty) != 0).count();
                 int[] k = kitchen.counts(s.id);
                 accs.add(new AccountOnTable(s.id, s.accountLabel, s.userName, s.total, items, s.guests == null ? 0 : s.guests,
-                        Duration.between(s.createdAt, now).toMinutes(), s.prebillAt != null, k[0], k[1], pending, AccountAccess.canSee(me, s)));
+                        Duration.between(s.createdAt, now).toMinutes(), s.prebillAt != null, k[0], k[1], pending, AccountAccess.canSee(me, s),
+                        Handoff.of(s)));
                 prebill |= s.prebillAt != null;
                 ready |= k[0] > 0;
+                handed |= s.handoffAt != null;
             }
-            String state = accs.isEmpty() ? "LIBRE" : ready ? "LISTO" : prebill ? "POR_COBRAR" : "OCUPADA";
-            out.add(new TableDto(tb.id, tb.areaId, tb.name, tb.seats, tb.sortOrder, state, accs, tb.qrToken));
+            String state = accs.isEmpty() ? "LIBRE" : ready ? "LISTO" : handed ? "EN_CAJA" : prebill ? "POR_COBRAR" : "OCUPADA";
+            out.add(new TableDto(tb.id, tb.areaId, tb.name, tb.seats, tb.sortOrder, state, accs, tb.qrToken, tb.posX, tb.posY, tb.shape));
         }
         List<AreaDto> as = areas.findByTenantIdAndActiveTrueOrderBySortOrderAscIdAsc(t).stream()
                 .map(a -> new AreaDto(a.id, a.name, a.sortOrder)).toList();
@@ -167,7 +181,15 @@ public class RestaurantService {
 
     public record TableRequest(@NotBlank(message = "ponle un nombre (Mesa 1, Barra 2…)") @Size(max = 40) String name, Long areaId,
                                @Min(value = 1, message = "mínimo 1 puesto") @Max(value = 40, message = "máximo 40") Integer seats,
-                               Integer sortOrder) {
+                               Integer sortOrder, String shape) {
+    }
+
+    public static final Set<String> SHAPES = Set.of("CUADRADA", "REDONDA", "LARGA");
+
+    static String shapeOf(String v) {
+        String s = v == null ? "" : v.trim().toUpperCase();
+        if (!SHAPES.contains(s)) throw ApiException.field("shape", "forma no válida (cuadrada, redonda o larga)");
+        return s;
     }
 
     @Transactional
@@ -180,13 +202,43 @@ public class RestaurantService {
             if (!o.id.equals(tb.id) && o.name.equalsIgnoreCase(name)) throw ApiException.field("name", "ya hay una mesa con ese nombre");
         }
         if (r.areaId() != null) areas.findByIdAndTenantId(r.areaId(), t).orElseThrow(() -> ApiException.field("areaId", "el salón no existe"));
+        Long oldArea = tb.areaId;
         tb.tenantId = t;
         tb.name = name;
         tb.areaId = r.areaId();
         if (r.seats() != null) tb.seats = r.seats();
         if (r.sortOrder() != null) tb.sortOrder = r.sortOrder();
+        if (r.shape() != null) tb.shape = shapeOf(r.shape());
+        // Cambió de salón: en el plano del nuevo salón se acomoda sola hasta que la muevan.
+        if (id != null && !Objects.equals(oldArea, tb.areaId)) tb.posX = tb.posY = null;
         tb = tables.save(tb);
-        return new TableDto(tb.id, tb.areaId, tb.name, tb.seats, tb.sortOrder, "LIBRE", List.of(), tb.qrToken);
+        return TableDto.free(tb);
+    }
+
+    public record LayoutItem(@NotNull Long id, @NotNull @DecimalMin("0") @DecimalMax("100") BigDecimal posX,
+                             @NotNull @DecimalMin("0") @DecimalMax("100") BigDecimal posY, String shape) {
+    }
+
+    public record LayoutRequest(@NotNull @Size(max = 300) List<@Valid LayoutItem> tables) {
+    }
+
+    /** Guarda el plano: dónde queda cada mesa en su salón y su forma. Solo cambia las mesas que vienen. */
+    @Transactional
+    public FloorDto saveLayout(LayoutRequest r) {
+        Long t = tenant();
+        CurrentUser.require(Permission.CONFIG_EDITAR);
+        Map<Long, DiningTable> mine = tables.findByTenantIdAndActiveTrueOrderBySortOrderAscIdAsc(t).stream()
+                .collect(Collectors.toMap(x -> x.id, x -> x));
+        for (LayoutItem it : r.tables()) {
+            DiningTable tb = mine.get(it.id());
+            if (tb == null) throw ApiException.notFound("Mesa no encontrada");
+            tb.posX = it.posX().setScale(2, RoundingMode.HALF_UP);
+            tb.posY = it.posY().setScale(2, RoundingMode.HALF_UP);
+            if (it.shape() != null) tb.shape = shapeOf(it.shape());
+        }
+        tables.saveAll(mine.values());
+        audit.log("PLANO_MESAS", "SETTINGS", t, "Organizó el plano de mesas (" + r.tables().size() + " mesas)");
+        return floor();
     }
 
     @Transactional
@@ -273,6 +325,87 @@ public class RestaurantService {
         sales.save(s);
         audit.log("PRECUENTA", "SALE", s.id, "Imprimió la precuenta de " + s.accountLabel + " por " + Money.fmt(s.total));
         return saleService.get(s.id);
+    }
+
+    public record HandoffRequest(@NotBlank(message = "elige cómo pagó el cliente") String method,
+                                 @DecimalMin(value = "0", message = "no puede ser negativo") BigDecimal received,
+                                 @DecimalMin(value = "0", message = "no puede ser negativa") BigDecimal tip, String tipMethod,
+                                 @Size(max = 80) String reference, @Size(max = 200) String note) {
+    }
+
+    /**
+     * El mesero cobró en la mesa y entrega a la caja: queda anotado cómo pagó el cliente, con cuánto (efectivo), la
+     * propina y una nota. La venta NO se cierra aquí: la caja la confirma con su turno abierto, con los datos ya puestos.
+     */
+    @Transactional
+    public SaleDto handoff(Long accountId, HandoffRequest r) {
+        Long t = tenant();
+        Sale s = openAccount(accountId, t);
+        AccountAccess.check(s);
+        if (lines.findBySaleIdOrderBySortOrderAscIdAsc(s.id).isEmpty()) throw ApiException.conflict("La cuenta está vacía");
+        StoreSettings st = settings.forTenant(t);
+        String method = r.method().trim().toUpperCase();
+        if ("FIADO".equals(method)) throw ApiException.field("method", "el fiado lo registra la caja con los datos del cliente");
+        if (!st.paymentMethodList().contains(method)) throw ApiException.field("method", "la tienda no recibe ese medio de pago");
+        BigDecimal tip = r.tip() == null ? BigDecimal.ZERO : r.tip().setScale(2, RoundingMode.HALF_UP);
+        String tipMethod = null;
+        if (tip.signum() > 0) {
+            if (!st.tipsEnabled) throw ApiException.field("tip", "la tienda no recibe propinas");
+            tipMethod = r.tipMethod() == null || r.tipMethod().isBlank() ? method : r.tipMethod().trim().toUpperCase();
+            if ("FIADO".equals(tipMethod) || !st.paymentMethodList().contains(tipMethod)) throw ApiException.field("tip", "medio de la propina no válido");
+        }
+        BigDecimal received = r.received() == null ? s.total : r.received().setScale(2, RoundingMode.HALF_UP);
+        if ("EFECTIVO".equals(method)) {
+            BigDecimal needed = s.total.add("EFECTIVO".equals(tipMethod) ? tip : BigDecimal.ZERO);
+            if (received.compareTo(needed) < 0) throw ApiException.field("received", "lo recibido no alcanza: faltan " + Money.fmt(needed.subtract(received)));
+        } else {
+            received = s.total;
+        }
+        AuthUser me = AccountAccess.requireServe();
+        s.handoffAt = Instant.now();
+        s.handoffBy = me.fullName();
+        s.handoffMethod = method;
+        s.handoffReceived = received;
+        s.handoffTotal = s.total;
+        s.handoffTip = tip.signum() > 0 ? tip : null;
+        s.handoffTipMethod = tipMethod;
+        s.handoffReference = r.reference() == null || r.reference().isBlank() ? null : r.reference().trim();
+        s.handoffNote = r.note() == null || r.note().isBlank() ? null : r.note().trim();
+        if (s.prebillAt == null) s.prebillAt = s.handoffAt;
+        sales.save(s);
+        audit.log("CUENTA_A_CAJA", "SALE", s.id, "Entregó a caja " + s.accountLabel + " por " + Money.fmt(s.total) + " (" + method.toLowerCase()
+                + ("EFECTIVO".equals(method) ? ", recibió " + Money.fmt(received) : "") + (tip.signum() > 0 ? ", propina " + Money.fmt(tip) : "") + ")");
+        return saleService.get(s.id);
+    }
+
+    /** Deshace la entrega a caja (el cliente cambió de medio de pago o pidió algo más). */
+    @Transactional
+    public SaleDto cancelHandoff(Long accountId) {
+        Long t = tenant();
+        Sale s = openAccount(accountId, t);
+        AccountAccess.check(s);
+        if (s.handoffAt == null) return saleService.get(s.id);
+        s.handoffAt = null;
+        s.handoffBy = s.handoffMethod = s.handoffTipMethod = s.handoffReference = s.handoffNote = null;
+        s.handoffReceived = s.handoffTotal = s.handoffTip = null;
+        sales.save(s);
+        audit.log("CUENTA_A_CAJA_DESHECHA", "SALE", s.id, "Deshizo la entrega a caja de " + s.accountLabel);
+        return saleService.get(s.id);
+    }
+
+    public record HandoffItem(Long accountId, String label, String waiterName, BigDecimal total, Handoff handoff) {
+    }
+
+    /** Cuentas que los meseros entregaron a la caja y esperan que la caja confirme el cobro (las más viejas primero). */
+    @Transactional(readOnly = true)
+    public List<HandoffItem> handoffs() {
+        Long t = tenant();
+        CurrentUser.require(Permission.POS_VENDER);
+        return sales.findByTenantIdAndStatusInOrderByCreatedAtAsc(t, List.of("ABIERTA")).stream()
+                .filter(s -> s.handoffAt != null)
+                .sorted(Comparator.comparing((Sale s) -> s.handoffAt))
+                .map(s -> new HandoffItem(s.id, s.accountLabel, s.userName, s.total, Handoff.of(s)))
+                .toList();
     }
 
     private Sale openAccount(Long id, Long t) {
@@ -395,7 +528,7 @@ public class RestaurantService {
         DiningTable tb = tables.findByIdAndTenantId(id, t).orElseThrow(() -> ApiException.notFound("Mesa no encontrada"));
         tb.qrToken = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         audit.log("MESA_QR", "TABLE", tb.id, "Cambió el código QR de " + tb.name);
-        return new TableDto(tb.id, tb.areaId, tb.name, tb.seats, tb.sortOrder, "LIBRE", List.of(), tb.qrToken);
+        return TableDto.free(tb);
     }
 
     /** Grupos de opciones de una tienda (sin revisar sesión: lo usa también la tienda en línea). */

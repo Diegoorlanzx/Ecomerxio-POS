@@ -151,11 +151,18 @@ class PosIT extends AbstractIntegrationTest {
                 sku;nombre;categoria;subcategoria;marca;unidad;codigo_barras;precio;costo;stock;presentaciones
                 CER-1;Poker lata;Cervezas;Nacionales;Bavaria;UNIDAD;770111;3.500;2400;24;Six pack:6:19000:
                 CER-2;Club Colombia;Cervezas;;Bavaria;UNIDAD;;4000;2900;12;
-                ;Sin precio;Snacks;;;;;;;;
+                ;Precio mal escrito;Snacks;;;;;abc;;;
+                ;Sin precio todavia;Galletas;;;;;;1500;6;
                 """;
         JsonNode r = api.post("/api/products/import", owner, java.util.Map.of("csv", csv)).expect(200).json();
-        assertThat(r.get("created").asInt()).isEqualTo(2);
+        assertThat(r.get("created").asInt()).isEqualTo(3);
         assertThat(r.get("errors")).hasSize(1);
+        // Sin precio de venta igual se crea (en $0) y queda avisado.
+        assertThat(r.get("warnings")).hasSize(1);
+        assertThat(r.get("warnings").get(0).asText()).contains("Sin precio todavia");
+        JsonNode noPrice = api.get("/api/products?q=todavia", owner).json().get("items").get(0);
+        assertThat(noPrice.get("presentations").get(0).get("price").decimalValue()).isEqualByComparingTo("0");
+        assertThat(noPrice.get("stock").decimalValue()).isEqualByComparingTo("6");
         // Reimportar actualiza precio y stock (queda como movimiento de importación).
         String csv2 = "sku;nombre;precio;stock\nCER-1;Poker lata;3600;30\n";
         JsonNode r2 = api.post("/api/products/import", owner, java.util.Map.of("csv", csv2)).expect(200).json();
@@ -184,6 +191,7 @@ class PosIT extends AbstractIntegrationTest {
             var sh = (org.apache.poi.xssf.usermodel.XSSFSheet) wb.getSheet("Productos");
             assertThat(sh.getTables()).hasSize(1);
             assertThat(sh.getRow(0).getCell(1).getStringCellValue()).isEqualTo("Nombre *");
+            assertThat(sh.getRow(0).getCell(7).getStringCellValue()).isEqualTo("Precio de venta");
             assertThat(wb.getSheet("Instrucciones")).isNotNull();
         }
         String b64 = java.util.Base64.getEncoder().encodeToString(tpl);

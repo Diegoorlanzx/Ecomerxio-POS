@@ -35,7 +35,8 @@ final class ProductXlsx {
         col("marca", "Marca", "Opcional.", "Bavaria");
         col("unidad", "Unidad", "Cómo se vende: UNIDAD, KILOGRAMO, GRAMO, LITRO, MILILITRO, METRO o LIBRA. Si la dejas vacía queda UNIDAD.", "UNIDAD");
         col("codigo_barras", "Código de barras", "Opcional. El código que lee el lector.", "7702004003508");
-        col("precio", "Precio de venta *", "Obligatorio. Precio de una unidad, sin puntos ni signo $.", "3500");
+        col("precio", "Precio de venta", "Precio de una unidad, sin puntos ni signo $. Si lo dejas vacío el producto se crea en $0 y "
+                + "te avisamos para que lo completes antes de venderlo.", "3500");
         col("precio_minimo", "Precio mínimo", "Opcional. El menor precio al que se puede vender con descuento.", "3200");
         col("costo", "Costo", "Opcional. Lo que te cuesta a ti.", "2400");
         col("stock", "Existencias", "Opcional. Cuántas unidades tienes hoy.", "48");
@@ -52,7 +53,7 @@ final class ProductXlsx {
 
     private static final Set<String> TEXT_COLS = Set.of("sku", "codigo_barras", "presentaciones", "nombre", "categoria", "subcategoria", "marca");
     private static final Set<String> MONEY_COLS = Set.of("precio", "precio_minimo", "costo", "impuesto_fijo");
-    private static final Set<String> REQUIRED = Set.of("nombre", "precio");
+    private static final Set<String> REQUIRED = Set.of("nombre");
     private static final String[] UNITS = {"UNIDAD", "KILOGRAMO", "GRAMO", "LITRO", "MILILITRO", "METRO", "LIBRA"};
     private static final String[] STATES = {"activo", "descontinuado"};
     private static final int TEMPLATE_ROWS = 2000;
@@ -197,7 +198,7 @@ final class ProductXlsx {
         String[] steps = {
                 "1. Ve a la hoja \"Productos\" y escribe un producto por fila, debajo de los encabezados.",
                 template ? "2. La primera fila es un ejemplo: cámbiala por tu producto o bórrala." : "2. Cambia lo que necesites; si el SKU ya existe, el producto se actualiza.",
-                "3. Las columnas en naranja (Nombre y Precio de venta) son obligatorias. Las demás puedes dejarlas vacías.",
+                "3. Solo el Nombre (en naranja) es obligatorio. Lo demás puedes dejarlo vacío y completarlo después en Inventario.",
                 "4. Escribe los precios sin puntos ni signo $ (por ejemplo 3500).",
                 "5. Guarda el archivo tal cual (Excel .xlsx) y súbelo en Inventario → Importar.",
         };

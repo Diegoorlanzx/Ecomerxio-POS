@@ -19,7 +19,7 @@ function toBase64(file: File): Promise<string> {
 export function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
-  const [result, setResult] = useState<{ created: number; updated: number; errors: string[] } | null>(null)
+  const [result, setResult] = useState<{ created: number; updated: number; errors: string[]; warnings?: string[] } | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -30,7 +30,7 @@ export function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: 
     try {
       const isExcel = /\.xlsx$/i.test(file.name)
       const body = isExcel ? { xlsx: await toBase64(file) } : { csv: await file.text() }
-      const r = await api<{ created: number; updated: number; errors: string[] }>('/products/import', { body })
+      const r = await api<{ created: number; updated: number; errors: string[]; warnings?: string[] }>('/products/import', { body })
       setResult(r)
       onDone()
     } catch (e) {
@@ -80,6 +80,19 @@ export function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: 
                   <li key={e}>{e}</li>
                 ))}
               </ul>
+            )}
+            {!!result.warnings?.length && (
+              <>
+                <Banner tone="warning">
+                  {result.warnings.length === 1 ? '1 producto quedó' : `${result.warnings.length} productos quedaron`} sin precio de venta: ponlo en
+                  Inventario antes de venderlos.
+                </Banner>
+                <ul className="max-h-48 space-y-1 overflow-y-auto rounded-xl bg-warning-soft p-3 text-xs">
+                  {result.warnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              </>
             )}
           </div>
         )}

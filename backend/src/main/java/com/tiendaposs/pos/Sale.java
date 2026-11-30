@@ -26,6 +26,17 @@ public class Sale {
     /** Propina voluntaria, aparte del total (es del personal, no ingreso de la tienda). */
     public BigDecimal tipAmount = BigDecimal.ZERO;
     public String tipMethod;
+    /** Restaurante: el mesero cobró en la mesa y entregó a la caja (la caja confirma el cobro con estos datos). */
+    public Instant handoffAt;
+    public String handoffBy;
+    public String handoffMethod;
+    public BigDecimal handoffReceived;
+    /** Total de la cuenta cuando se entregó (si después se agregan platos, la caja ve la diferencia). */
+    public BigDecimal handoffTotal;
+    public BigDecimal handoffTip;
+    public String handoffTipMethod;
+    public String handoffReference;
+    public String handoffNote;
     public Long shiftId;
     public Long registerId;
     public Long userId;

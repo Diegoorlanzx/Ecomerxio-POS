@@ -9,6 +9,17 @@ export function money(value: number | null | undefined, currency = 'COP'): strin
   return new Intl.NumberFormat('es-CO', { style: 'currency', currency }).format(v)
 }
 
+/**
+ * Lee un valor en pesos escrito a mano. "4.800" o "1.250.000" usan el punto de miles (como los muestra money());
+ * "1833.3333" (un costo promedio que viene del servidor) o "2,5" se leen como decimales. Vacío → undefined.
+ */
+export function parsePesos(v: string): number | undefined {
+  const s = v.trim().replace(/[$\s]/g, '')
+  if (s === '') return undefined
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) return Number(s.replace(/\./g, '').replace(',', '.'))
+  return Number(s.replace(/[^\d.,]/g, '').replace(',', '.'))
+}
+
 export function dateTime(iso?: string | null): string {
   if (!iso) return '—'
   return new Intl.DateTimeFormat('es-CO', {

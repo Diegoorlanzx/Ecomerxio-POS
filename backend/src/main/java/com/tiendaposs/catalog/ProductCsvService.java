@@ -133,14 +133,19 @@ public class ProductCsvService {
         if (lines.size() > 5001) throw ApiException.badRequest("Máximo 5.000 productos por archivo");
         int created = 0, updated = 0;
         List<String> errors = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
         for (int i = 1; i < lines.size(); i++) {
             List<String> cells = lines.get(i);
             Map<String, String> row = new HashMap<>();
             for (int c = 0; c < header.size() && c < cells.size(); c++) row.put(header.get(c), cells.get(c).trim());
             try {
                 Boolean isNew = rowTx.execute(st -> importRow(t, me, row));
-                if (Boolean.TRUE.equals(isNew)) created++;
-                else updated++;
+                if (Boolean.TRUE.equals(isNew)) {
+                    created++;
+                    if (emptyNull(row.get("precio")) == null && warnings.size() < 200) {
+                        warnings.add("Fila " + (i + 1) + ": " + row.getOrDefault("nombre", "") + " quedó sin precio de venta ($0)");
+                    }
+                } else updated++;
             } catch (ApiException e) {
                 String detail = e.getDetails() == null ? "" : " (" + e.getDetails().values().iterator().next() + ")";
                 errors.add("Fila " + (i + 1) + ": " + e.getMessage() + detail);
@@ -155,7 +160,7 @@ public class ProductCsvService {
         final int c1 = created, u1 = updated, e1 = errors.size();
         rowTx.executeWithoutResult(st -> audit.sensitive("CATALOGO_IMPORTADO", "PRODUCT", null,
                 "Importó productos: " + c1 + " nuevos, " + u1 + " actualizados, " + e1 + " con error"));
-        return new ImportResult(created, updated, errors);
+        return new ImportResult(created, updated, errors, warnings);
     }
 
     private boolean importRow(Long t, AuthUser me, Map<String, String> r) {
@@ -169,7 +174,8 @@ public class ProductCsvService {
         List<Presentation> current = existing == null ? List.of()
                 : presentations.findByProductIdOrderBySortOrderAscIdAsc(existing.id).stream().filter(x -> x.active).toList();
         Presentation curBase = current.stream().filter(x -> x.isBase).findFirst().orElse(null);
-        if (price == null && curBase == null) throw ApiException.badRequest("falta el precio");
+        // Producto nuevo sin precio de venta: se crea en $0 y el resultado lo avisa para completarlo después.
+        if (price == null && curBase == null) price = BigDecimal.ZERO;
         String baseCode = r.containsKey("codigo_barras") ? emptyNull(r.get("codigo_barras")) : (curBase == null ? null : curBase.barcode);
         pres.add(new PresentationRequest(curBase == null ? null : curBase.id, curBase == null ? "Unidad" : curBase.name,
                 BigDecimal.ONE, baseCode, price != null ? price : curBase.price,

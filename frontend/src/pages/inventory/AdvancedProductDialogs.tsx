@@ -3,7 +3,7 @@ import ProductPicker from '../../components/ProductPicker'
 import { Banner, Button, Chip, EmptyState, Field, Icon, Modal, Spinner, TextArea } from '../../components/ui'
 import { api, ApiError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
-import { dateTime, money, qty } from '../../lib/format'
+import { dateTime, money, parsePesos, qty } from '../../lib/format'
 import type { ProductDto, SerialDto, VariantOption } from '../../lib/posTypes'
 
 // =====================================================================
@@ -95,7 +95,9 @@ export function VariantsModal({ product, onClose, onSaved }: { product: ProductD
     setSaving(true)
     setError('')
     try {
-      const num = (v: string) => (v.trim() === '' ? undefined : Number(v.replace(/[^\d.,]/g, '').replace(',', '.')))
+      const num = parsePesos
+      // Cantidades: la coma o el punto son decimales (2,5 kg).
+      const qtyNum = (v: string) => (v.trim() === '' ? undefined : Number(v.replace(/[^\d.,]/g, '').replace(',', '.')))
       const saved = await api<ProductDto>(`/products/${product.id}/variants`, {
         method: 'PUT',
         body: {
@@ -106,8 +108,8 @@ export function VariantsModal({ product, onClose, onSaved }: { product: ProductD
             sku: r.sku || undefined,
             barcode: r.barcode || undefined,
             price: num(r.price) ?? 0,
-            cost: seeCosts ? num(r.cost) : undefined,
-            initialStock: r.id ? undefined : num(r.initialStock),
+            cost: seeCosts ? (r.cost === String(existing.get(r.label.toLowerCase())?.cost ?? product.cost) ? Number(r.cost) : num(r.cost)) : undefined,
+            initialStock: r.id ? undefined : qtyNum(r.initialStock),
             active: r.active,
           })),
         },

@@ -17,4 +17,11 @@ public class DiningTable {
     public boolean active = true;
     /** Código del QR de la mesa (el cliente pide desde la mesa). */
     public String qrToken = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+    /** Posición en el plano del salón, en % del ancho y del alto (null = sin ubicar todavía). */
+    @Column(name = "pos_x")
+    public java.math.BigDecimal posX;
+    @Column(name = "pos_y")
+    public java.math.BigDecimal posY;
+    /** CUADRADA, REDONDA o LARGA. */
+    public String shape = "CUADRADA";
 }
