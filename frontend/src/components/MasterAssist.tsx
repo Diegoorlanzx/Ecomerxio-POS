@@ -168,6 +168,8 @@ export function MasterNameField({
 /** Lo que el catálogo llena en el formulario. */
 export interface MasterFill {
   name: string
+  /** Solo cuando el campo de código estaba vacío y la sugerencia trae su código de barras real. */
+  barcode?: string
   brand?: string
   unit: string
   categoryId?: string
@@ -196,10 +198,11 @@ export function useMasterAssist({
   const [usePhoto, setUsePhoto] = useState(true)
   const lastCode = useRef('')
 
-  async function apply(i: MasterItem) {
+  async function apply(i: MasterItem, fillCode = false) {
     setPicked(i)
     setRelation(null)
-    onFill({ name: i.displayName.slice(0, 160), brand: i.brand ?? undefined, unit: masterUnit(i.unit) })
+    const barcode = fillCode && i.codeType === 'REAL' && i.barcode ? i.barcode : undefined
+    onFill({ name: i.displayName.slice(0, 160), brand: i.brand ?? undefined, unit: masterUnit(i.unit), barcode })
     if (i.category) {
       const c = await resolveMasterCategory(i.category)
       if (c) {
@@ -208,7 +211,7 @@ export function useMasterAssist({
         } catch {
           /* la lista vieja sirve */
         }
-        onFill({ name: i.displayName.slice(0, 160), brand: i.brand ?? undefined, unit: masterUnit(i.unit), categoryId: String(c.id) })
+        onFill({ name: i.displayName.slice(0, 160), brand: i.brand ?? undefined, unit: masterUnit(i.unit), barcode, categoryId: String(c.id) })
       }
     }
     setPhoto(null)
@@ -241,7 +244,8 @@ export function useMasterAssist({
     setNotice(null)
     if (i.codeType === 'REAL' && i.barcode && c && i.barcode !== c) setConflict(i)
     else setConflict(null)
-    await apply(i)
+    // Sin código escaneado: la sugerencia trae su código de barras (así el lector lo reconoce en la caja).
+    await apply(i, !c)
   }
 
   function reset() {

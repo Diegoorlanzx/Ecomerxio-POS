@@ -90,7 +90,10 @@ export default function ProductForm({
   const isNew = !product
   const assist = useMasterAssist({
     enabled: isNew,
-    onFill: (m) => setF((x) => ({ ...x, name: m.name, brand: m.brand ?? x.brand, unit: m.unit, categoryId: m.categoryId ?? x.categoryId })),
+    onFill: (m) => {
+      setF((x) => ({ ...x, name: m.name, brand: m.brand ?? x.brand, unit: m.unit, categoryId: m.categoryId ?? x.categoryId }))
+      if (m.barcode) setRows((rs) => rs.map((r) => (r.isBase && !r.barcode ? { ...r, barcode: m.barcode } : r)))
+    },
     onCategories: setCats,
   })
   useEffect(() => {

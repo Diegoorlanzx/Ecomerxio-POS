@@ -45,7 +45,7 @@ export function QuickProductModal({
   const focusPrice = () => setTimeout(() => document.querySelector<HTMLInputElement>('[data-quick-price]')?.focus(), 30)
   const assist = useMasterAssist({
     enabled: true,
-    onFill: (m) => setF((x) => ({ ...x, name: m.name, unit: m.unit, brand: m.brand ?? '', categoryId: m.categoryId ?? x.categoryId })),
+    onFill: (m) => setF((x) => ({ ...x, name: m.name, unit: m.unit, brand: m.brand ?? '', categoryId: m.categoryId ?? x.categoryId, barcode: x.barcode || m.barcode || '' })),
     onCategories: setCats,
   })
   // Llegó con un código escaneado en la caja: se busca en el catálogo de una vez.
