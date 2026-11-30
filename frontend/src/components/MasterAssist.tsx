@@ -191,7 +191,7 @@ export function useMasterAssist({
   onCategories: (c: Category[]) => void
 }) {
   const [picked, setPicked] = useState<MasterItem | null>(null)
-  const [notice, setNotice] = useState<'found' | 'notfound' | null>(null)
+  const [notice, setNotice] = useState<'searching' | 'found' | 'notfound' | null>(null)
   const [conflict, setConflict] = useState<MasterItem | null>(null)
   const [relation, setRelation] = useState<'MISMO' | 'OTRA' | null>(null)
   const [photo, setPhoto] = useState<{ dataUrl: string; credit: string } | null>(null)
@@ -227,6 +227,8 @@ export function useMasterAssist({
     const c = code.trim()
     if (!enabled || !c || c === lastCode.current) return false
     lastCode.current = c
+    // Si no está en la base, el servidor pregunta en vivo a Open Food Facts (1 a 3 segundos).
+    setNotice('searching')
     const i = await lookupMasterCode(c)
     if (i) {
       setNotice('found')
@@ -288,6 +290,12 @@ export function MasterNotices({
   const { notice, picked, conflict, relation, setRelation, photoInfo, usePhoto, setUsePhoto } = assist
   return (
     <>
+      {notice === 'searching' && (
+        <div className="flex items-center gap-2 rounded-xl bg-line-soft px-3 py-2 text-sm text-muted">
+          <Icon name="progress_activity" className="animate-spin text-[18px]" />
+          <span>Buscando en la base de Ecomerxio y en Open Food Facts…</span>
+        </div>
+      )}
       {notice === 'found' && picked && (
         <div className="flex items-start gap-2 rounded-xl bg-success-soft px-3 py-2 text-sm text-success-ink">
           <Icon name="check_circle" className="mt-0.5 text-[18px]" />

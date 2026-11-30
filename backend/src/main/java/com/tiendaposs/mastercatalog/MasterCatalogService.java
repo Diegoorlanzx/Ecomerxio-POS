@@ -65,14 +65,20 @@ public class MasterCatalogService {
             found = jdbc.query("SELECT " + COLS + " FROM master_products m WHERE m.internal_code = ? AND m.status = 'ACTIVO'", ROW, code);
         }
         if (found.isEmpty()) {
-            if (countMiss && MasterText.isBarcode(code)) {
-                jdbc.update("""
-                        INSERT INTO master_misses (barcode) VALUES (?)
-                        ON CONFLICT (barcode) DO UPDATE SET misses = master_misses.misses + 1, last_at = now()""", code);
-            }
+            if (countMiss) recordMiss(code);
             return Optional.empty();
         }
         return Optional.of(markInStore(t, found).get(0));
+    }
+
+    /** Anota un código de barras escaneado que no se encontró (ni en la base ni en Open Food Facts). */
+    @Transactional
+    public void recordMiss(String raw) {
+        String code = raw == null ? "" : raw.trim();
+        if (!MasterText.isBarcode(code)) return;
+        jdbc.update("""
+                INSERT INTO master_misses (barcode) VALUES (?)
+                ON CONFLICT (barcode) DO UPDATE SET misses = master_misses.misses + 1, last_at = now()""", code);
     }
 
     /**

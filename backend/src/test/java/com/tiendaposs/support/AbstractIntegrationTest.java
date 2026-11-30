@@ -43,6 +43,8 @@ public abstract class AbstractIntegrationTest {
         r.add("app.scheduler.enabled", () -> "false");
         // Sin llamadas a Open Food Facts en las pruebas (el catálogo maestro sí se carga desde el archivo).
         r.add("app.master-catalog.photos-enabled", () -> "false");
+        // Sin consultas reales a Open Food Facts; MasterOffLookupIT la enciende (con el cliente simulado) con -Dtp.offLookup.
+        r.add("app.master-catalog.off-lookup-enabled", () -> System.getProperty("tp.offLookup", "false"));
     }
 
     @Autowired

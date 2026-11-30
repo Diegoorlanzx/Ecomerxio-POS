@@ -234,3 +234,7 @@ Las fases 2 y 3 pueden ir en paralelo una vez exista la 1.
 - Agregar a los términos, en la próxima versión de los documentos legales, el párrafo del catálogo compartido (hoy está explicado junto al interruptor).
 - Devolver a Open Food Facts los códigos aprobados (requiere cuenta en Open Food Facts; opcional).
 - Ecomerxio tienda en línea: el formulario de productos ya sugiere por nombre y por código (`ProductSuggestController`); para encenderlo hay que crear una llave en Super Admin → Catálogo POS → API pública y ponerla en la variable `POS_CATALOG_API_KEY` del backend de Ecomerxio (junto a `POS_PLATFORM_URL`).
+
+## Consulta en vivo a Open Food Facts (30 nov 2026, V50)
+
+Cuando una tienda escanea un código que no está en la base, el servidor pregunta en ese momento a Open Food Facts, Open Beauty Facts y Open Products Facts (las tres a la vez, 5 s máx.). Si aparece, se clasifica con las mismas reglas de la base (`MasterCategorizer`, espejo de `4_armar_base.py`) y se guarda como ACTIVO (`live_lookup = true`, `dataset_key = B:código`): la siguiente tienda lo encuentra sin preguntar. Si no aparece, no se vuelve a preguntar por ese código en 7 días (`master_misses.off_checked_at`). Tope global de 80 consultas por minuto (Open Food Facts permite 100). También aplica a la API pública. Se apaga con `app.master-catalog.off-lookup-enabled=false`. El Super Admin ve cuántos llegaron así (`fromOpenFoodFactsLive`).

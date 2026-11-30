@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /** Catálogo maestro para las tiendas: autollenar al crear productos, paquetes iniciales y copia sin internet. */
 @RestController
@@ -17,20 +18,28 @@ public class MasterCatalogController {
     private final MasterContributionService contributions;
     private final MasterPacksService packs;
     private final MasterPhotoService photos;
+    private final MasterOffLookupService off;
 
     public MasterCatalogController(MasterCatalogService master, MasterContributionService contributions, MasterPacksService packs,
-                                   MasterPhotoService photos) {
+                                   MasterPhotoService photos, MasterOffLookupService off) {
+        this.off = off;
         this.master = master;
         this.contributions = contributions;
         this.packs = packs;
         this.photos = photos;
     }
 
-    /** Busca un código (de barras o interno). 404 = no está: el código queda anotado como "faltante" para la curaduría. */
+    /**
+     * Busca un código (de barras o interno). Si no está en la base, pregunta en vivo a Open Food Facts y, si aparece, lo
+     * guarda en la base para todos. 404 = no está en ningún lado: queda anotado como "faltante" para la curaduría.
+     */
     @GetMapping("/code/{code}")
     @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
     public MasterItem byCode(@PathVariable String code) {
-        return master.byCode(code, true).orElseThrow(() -> ApiException.notFound("No está en el catálogo"));
+        Optional<MasterItem> found = master.byCode(code, false);
+        if (found.isEmpty() && off.lookupAndSave(code.trim())) found = master.byCode(code, false);
+        if (found.isEmpty()) master.recordMiss(code);
+        return found.orElseThrow(() -> ApiException.notFound("No está en el catálogo"));
     }
 
     /** Sugerencias para el campo Nombre (máx. 8). */

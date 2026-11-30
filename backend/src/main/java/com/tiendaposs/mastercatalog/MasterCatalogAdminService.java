@@ -39,6 +39,9 @@ public class MasterCatalogAdminService {
         out.put("contributionsByDay", jdbc.queryForList("SELECT to_char(created_at, 'YYYY-MM-DD') AS day, count(*) AS n FROM master_contributions "
                 + "WHERE created_at > now() - make_interval(days => ?) GROUP BY 1 ORDER BY 1", d));
         out.put("approvedFromStores", jdbc.queryForObject("SELECT count(*) FROM master_products WHERE source = 'TIENDAS' AND status = 'ACTIVO'", Long.class));
+        out.put("fromOpenFoodFactsLive", jdbc.queryForObject("SELECT count(*) FROM master_products WHERE live_lookup AND status = 'ACTIVO'", Long.class));
+        out.put("fromOpenFoodFactsLivePeriod", jdbc.queryForObject("SELECT count(*) FROM master_products WHERE live_lookup "
+                + "AND created_at > now() - make_interval(days => ?)", Long.class, d));
         out.put("pendingCodesFilled", jdbc.queryForObject("SELECT count(*) FROM master_contributions WHERE kind = 'CODIGO_PENDIENTE' AND status = 'APLICADO'", Long.class));
         out.put("topMisses", jdbc.queryForList("SELECT barcode, misses, last_at AS \"lastAt\" FROM master_misses mm "
                 + "WHERE NOT EXISTS (SELECT 1 FROM master_products m WHERE m.barcode = mm.barcode AND m.status = 'ACTIVO') "

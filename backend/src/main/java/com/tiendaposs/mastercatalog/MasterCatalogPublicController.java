@@ -22,9 +22,11 @@ public class MasterCatalogPublicController {
     private final MasterCatalogService master;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final RateLimiter limiter;
+    private final MasterOffLookupService off;
 
     public MasterCatalogPublicController(MasterCatalogAdminService admin, MasterCatalogService master,
-                                         org.springframework.jdbc.core.JdbcTemplate jdbc, RateLimiter limiter) {
+                                         org.springframework.jdbc.core.JdbcTemplate jdbc, RateLimiter limiter, MasterOffLookupService off) {
+        this.off = off;
         this.admin = admin;
         this.master = master;
         this.jdbc = jdbc;
@@ -52,8 +54,10 @@ public class MasterCatalogPublicController {
     public Map<String, Object> barcode(@RequestHeader(value = "X-Api-Key", required = false) String key, @PathVariable String code) {
         auth(key);
         if (!MasterText.isBarcode(code)) throw ApiException.badRequest("Código de barras no válido");
-        List<MasterItem> r = jdbc.query("SELECT " + MasterCatalogService.COLS + " FROM master_products m WHERE m.barcode = ? AND m.status = 'ACTIVO'",
-                MasterCatalogService.ROW, code.trim());
+        String sql = "SELECT " + MasterCatalogService.COLS + " FROM master_products m WHERE m.barcode = ? AND m.status = 'ACTIVO'";
+        List<MasterItem> r = jdbc.query(sql, MasterCatalogService.ROW, code.trim());
+        // Si no está, se pregunta en vivo a Open Food Facts (y queda guardado para todos).
+        if (r.isEmpty() && off.lookupAndSave(code.trim())) r = jdbc.query(sql, MasterCatalogService.ROW, code.trim());
         if (r.isEmpty()) throw ApiException.notFound("No está en el catálogo");
         return wrap(PublicItem.of(r.get(0)));
     }
