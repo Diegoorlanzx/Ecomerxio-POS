@@ -105,7 +105,7 @@ public class ModulesService {
     }
 
     public record ModulesDto(String businessType, List<String> enabled, List<ModuleInfo> modules, List<Profile> profiles,
-                             String scalePrefixes, String scaleMode, int scalePluDigits, boolean productPhotos) {
+                             String scalePrefixes, String scaleMode, int scalePluDigits, boolean productPhotos, boolean shareCatalog) {
     }
 
     public record ModulesRequest(
@@ -114,12 +114,13 @@ public class ModulesService {
             @Size(max = 60) String scalePrefixes,
             @Pattern(regexp = "PESO|PRECIO", message = "modo no válido") String scaleMode,
             @Min(value = 4, message = "mínimo 4") @Max(value = 6, message = "máximo 6") Integer scalePluDigits,
-            Boolean productPhotos) {
+            Boolean productPhotos,
+            Boolean shareCatalog) {
     }
 
     public ModulesDto get() {
         StoreSettings s = settings.current();
-        return new ModulesDto(s.businessType, s.moduleList(), MODULES, PROFILES, s.scalePrefixes, s.scaleMode, s.scalePluDigits, s.productPhotos);
+        return new ModulesDto(s.businessType, s.moduleList(), MODULES, PROFILES, s.scalePrefixes, s.scaleMode, s.scalePluDigits, s.productPhotos, s.shareCatalog);
     }
 
     public static Profile profile(String code) {
@@ -146,6 +147,11 @@ public class ModulesService {
         if (r.productPhotos() != null && r.productPhotos() != s.productPhotos) {
             s.productPhotos = r.productPhotos();
             audit.sensitive("CONFIG_MODULOS", "TENANT", s.tenantId, r.productPhotos() ? "Mostrar fotos de productos en la caja" : "Ocultar fotos de productos en la caja");
+        }
+        if (r.shareCatalog() != null && r.shareCatalog() != s.shareCatalog) {
+            s.shareCatalog = r.shareCatalog();
+            audit.sensitive("CONFIG_MODULOS", "TENANT", s.tenantId, r.shareCatalog()
+                    ? "Sus productos nuevos (sin precios) ayudan al catálogo compartido" : "Dejó de aportar productos al catálogo compartido");
         }
         List<String> after = s.moduleList();
         // Encender el restaurante crea los roles de mesero y cocina (si la tienda no los tiene).

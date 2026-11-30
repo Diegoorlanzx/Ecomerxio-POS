@@ -169,6 +169,8 @@ export interface ModulesDto {
   scaleMode: 'PESO' | 'PRECIO'
   scalePluDigits: number
   productPhotos: boolean
+  /** Los productos nuevos (sin precios) ayudan al catálogo compartido de Ecomerxio. */
+  shareCatalog?: boolean
 }
 
 export interface Page<T> {

@@ -106,3 +106,5 @@ En `npm run dev` se regenera sola al guardar un .tsx; si un ícono nuevo sale co
   de venta, devolución y recepción llevan `serials`.
 - Báscula: `GET /api/products/scale/{código}` y `src/lib/scale.ts` (misma lectura, sin internet; codificador EAN-13 y
   lectura por Web Serial). Boutique de ejemplo: `python scripts/crear_boutique_demo.py`.
+
+| Tienda Catálogo (base check 55488, prueba del catálogo maestro) | Dueño | dueno@catalogo-check.test | Catalogo8500pos |

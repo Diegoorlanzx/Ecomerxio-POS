@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Banner, Button, Card, Chip, EmptyState, Icon, Spinner, StatCard, useToast } from '../../components/ui'
 import { api } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
@@ -10,6 +10,8 @@ import ProductForm from './ProductForm'
 import { AdjustModal, HistoryModal } from './StockDialogs'
 import InventoryNav from './InventoryNav'
 import { QuickProductModal } from './QuickProductModal'
+import { StarterPacksModal } from './StarterPacksModal'
+import { syncMasterSnapshot } from '../../lib/masterCatalog'
 import { ComboModal, SerialsModal, VariantsModal } from './AdvancedProductDialogs'
 
 type Filter = '' | 'BAJO' | 'AGOTADO' | 'EXCESO' | 'DISCONTINUED'
@@ -37,6 +39,13 @@ export default function InventoryPage() {
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<ProductDto | 'new' | null>(null)
   const [quick, setQuick] = useState(false)
+  const [params, setParams] = useSearchParams()
+  // Desde el asistente de primer ingreso (?comunes=1): abre "Productos comunes".
+  const [packs, setPacks] = useState(() => params.get('comunes') === '1')
+  useEffect(() => {
+    if (params.get('comunes')) setParams((p) => (p.delete('comunes'), p), { replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const [adjusting, setAdjusting] = useState<ProductDto | null>(null)
   const [history, setHistory] = useState<ProductDto | null>(null)
   const [advanced, setAdvanced] = useState<{ kind: 'variants' | 'combo' | 'serials'; p: ProductDto } | null>(null)
@@ -88,6 +97,11 @@ export default function InventoryPage() {
   useEffect(() => {
     loadMeta().catch((e) => setError(e.message))
   }, [loadMeta])
+
+  // Copia del catálogo maestro para autollenar productos sin internet (como máximo una descarga al día).
+  useEffect(() => {
+    if (canEdit) void syncMasterSnapshot()
+  }, [canEdit])
 
   useEffect(() => {
     const t = setTimeout(load, q ? 250 : 0)
@@ -150,6 +164,9 @@ export default function InventoryPage() {
             </Button>
             <Button variant="secondary" icon="add_box" onClick={() => setEditing('new')}>
               Nuevo producto
+            </Button>
+            <Button variant="secondary" icon="shopping_basket" onClick={() => setPacks(true)}>
+              Productos comunes
             </Button>
           </>
         )}
@@ -260,6 +277,9 @@ export default function InventoryPage() {
                   </Button>
                   <Button variant="secondary" icon="add_box" onClick={() => setEditing('new')}>
                     Ficha completa
+                  </Button>
+                  <Button variant="secondary" icon="shopping_basket" onClick={() => setPacks(true)}>
+                    Frutas, verduras, carnes y más
                   </Button>
                 </div>
               ) : undefined
@@ -401,6 +421,16 @@ export default function InventoryPage() {
         </div>
       )}
 
+      {packs && (
+        <StarterPacksModal
+          onClose={() => setPacks(false)}
+          onDone={(r) => {
+            setPacks(false)
+            toast(`${r.created} productos agregados${r.inactive ? ` (${r.inactive} sin precio quedaron inactivos)` : ''}`)
+            refresh()
+          }}
+        />
+      )}
       {quick && settings && (
         <QuickProductModal
           categories={categories}
@@ -416,14 +446,20 @@ export default function InventoryPage() {
             refresh()
             setEditing(p)
           }}
+          onExisting={(p) => {
+            setQuick(false)
+            setEditing(p)
+          }}
         />
       )}
       {editing && settings && (
         <ProductForm
+          key={editing === 'new' ? 'new' : editing.id}
           product={editing === 'new' ? null : editing}
           categories={categories}
           defaultTax={{ name: settings.defaultTaxName, rate: settings.defaultTaxRate }}
           onClose={() => setEditing(null)}
+          onOpenExisting={async (id) => setEditing(await api<ProductDto>(`/products/${id}`))}
           onSaved={(p, created) => {
             setEditing(null)
             toast(created ? `${p.name} creado` : 'Cambios guardados')

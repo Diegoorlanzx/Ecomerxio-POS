@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { Banner, Button, Field, Icon, Modal, SelectField, TextArea, Toggle } from '../../components/ui'
 import { HelpTip } from '../../components/guide'
 import { CategoryPicker } from '../../components/CategoryPicker'
+import { MasterNameField, MasterNotices, useMasterAssist } from '../../components/MasterAssist'
+import { ATTRIBUTION, reportMasterCreated } from '../../lib/masterCatalog'
 import { api, ApiError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { imageToDataUrl, money, parsePesos } from '../../lib/format'
@@ -22,12 +24,15 @@ export default function ProductForm({
   defaultTax,
   onClose,
   onSaved,
+  onOpenExisting,
 }: {
   product: ProductDto | null
   categories: Category[]
   defaultTax: { name: string; rate: number }
   onClose: () => void
   onSaved: (p: ProductDto, created: boolean) => void
+  /** Nuevo producto: eligió en el catálogo uno que la tienda ya tiene → abrirlo en vez de repetirlo. */
+  onOpenExisting?: (id: number) => void
 }) {
   const { can, has } = useAuth()
   const seeCosts = can('COSTOS_VER')
@@ -80,6 +85,19 @@ export default function ProductForm({
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [cats, setCats] = useState<Category[]>(categories)
+  // Catálogo maestro (solo al crear): el código o el nombre llenan nombre, marca, unidad, categoría y foto.
+  const isNew = !product
+  const assist = useMasterAssist({
+    enabled: isNew,
+    onFill: (m) => setF((x) => ({ ...x, name: m.name, brand: m.brand ?? x.brand, unit: m.unit, categoryId: m.categoryId ?? x.categoryId })),
+    onCategories: setCats,
+  })
+  useEffect(() => {
+    // Código corto de fruver, carnes o sueltos: sirve como SKU y código de báscula.
+    const i = assist.picked
+    if (isNew && i?.codeType === 'INTERNO' && i.internalCode) setF((x) => ({ ...x, sku: x.sku || i.internalCode!, plu: x.plu || i.internalCode! }))
+  }, [assist.picked, isNew])
 
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setF({ ...f, [k]: e.target.value })
@@ -105,6 +123,10 @@ export default function ProductForm({
   }
 
   async function save() {
+    if (assist.conflict && !assist.relation) {
+      setError('Antes de guardar, elige si el código que escaneaste es el mismo producto u otra presentación.')
+      return
+    }
     setSaving(true)
     setFields({})
     setError('')
@@ -133,7 +155,7 @@ export default function ProductForm({
       trackSerials: has('SERIALES') || product?.trackSerials ? f.trackSerials : undefined,
       warrantyMonths: num(f.warrantyMonths),
       plu: f.plu.trim() || (product?.plu ? '' : undefined),
-      photo: f.photo,
+      photo: f.photo ?? (isNew ? (assist.photo ?? undefined) : undefined),
       priceChangeReason: f.priceChangeReason || undefined,
       presentations: rows.map((r) => ({
         id: r.id,
@@ -163,6 +185,7 @@ export default function ProductForm({
         const r = await api<{ membershipDays?: number }>(`/products/${saved.id}/membership`, { method: 'PUT', body: { days: f.membershipDays ? Number(f.membershipDays) : null } })
         saved.membershipDays = r.membershipDays ?? null
       }
+      if (isNew && saved?.id) reportMasterCreated(saved.id, assist.picked?.id, assist.relation)
       onSaved(saved, !product)
     } catch (e) {
       if (e instanceof ApiError) {
@@ -205,16 +228,29 @@ export default function ProductForm({
           </button>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && pickPhoto(e.target.files[0])} />
           <div className="flex-1 space-y-3">
-            <Field
-              label="Nombre"
-              info="Como lo verán el cajero y el cliente en el recibo. Incluye el tamaño: 330 ml, 1 kg…"
-              value={f.name}
-              onChange={set('name')}
-              error={fields.name}
-              disabled={isVariant}
-              hint={isVariant ? `Variante de ${product?.parentName}: el nombre se edita en el producto principal` : undefined}
-              placeholder="Ej: Cerveza Águila Light 330ml lata"
-            />
+            {isNew ? (
+              <MasterNameField
+                label="Nombre"
+                value={f.name}
+                onChange={(v) => setF((x) => ({ ...x, name: v }))}
+                onPick={(i) => void assist.pickSuggestion(i, base?.barcode ?? '')}
+                error={fields.name}
+                autoFocus
+                hint="Escribe y elige de la base de Ecomerxio, o déjalo como lo escribiste. Incluye el tamaño: 330 ml, 1 kg…"
+                placeholder="Ej: Cerveza Águila Light 330ml lata"
+              />
+            ) : (
+              <Field
+                label="Nombre"
+                info="Como lo verán el cajero y el cliente en el recibo. Incluye el tamaño: 330 ml, 1 kg…"
+                value={f.name}
+                onChange={set('name')}
+                error={fields.name}
+                disabled={isVariant}
+                hint={isVariant ? `Variante de ${product?.parentName}: el nombre se edita en el producto principal` : undefined}
+                placeholder="Ej: Cerveza Águila Light 330ml lata"
+              />
+            )}
             <div className="flex flex-wrap items-center gap-2">
               {f.photo && (
                 <Button size="sm" variant="ghost" icon="delete" onClick={() => setF({ ...f, photo: undefined })}>
@@ -225,12 +261,18 @@ export default function ProductForm({
             </div>
           </div>
         </section>
+        {isNew && (
+          <div className="space-y-2">
+            <MasterNotices assist={assist} onUseExisting={onOpenExisting} existingLabel="Abrir ese producto" />
+            {assist.picked && <p className="text-[10px] text-slate-400">{ATTRIBUTION}</p>}
+          </div>
+        )}
 
         <section className="grid gap-3 sm:grid-cols-3">
           <Field label="SKU (código interno)" info="Tu código propio. Si lo dejas vacío, el sistema lo crea." value={f.sku} onChange={set('sku')} error={fields.sku} hint={product ? undefined : 'Vacío = se genera solo'} />
           <Field label="Marca" info="Fabricante o marca. También sirve para buscarlo en la caja." value={f.brand} onChange={set('brand')} error={fields.brand} />
           <CategoryPicker
-            categories={categories}
+            categories={cats}
             info="Grupo del producto (Bebidas, Aseo…). Ordena la caja y los informes. Puedes crear una nueva aquí mismo."
             value={f.categoryId}
             onChange={(id) => setF({ ...f, categoryId: id })}
@@ -290,7 +332,20 @@ export default function ProductForm({
                       disabled={r.isBase}
                       onChange={(e) => setRow(r.key, { factor: e.target.value as unknown as number })}
                     />
-                    <Field label="Código de barras" info="Escanéalo con el lector o escríbelo." value={r.barcode ?? ''} onChange={(e) => setRow(r.key, { barcode: e.target.value })} className="col-span-2 sm:col-span-1" />
+                    <Field
+                      label="Código de barras"
+                      info={isNew && r.isBase ? 'Escanéalo: si está en la base de Ecomerxio, se llena el resto.' : 'Escanéalo con el lector o escríbelo.'}
+                      value={r.barcode ?? ''}
+                      onChange={(e) => setRow(r.key, { barcode: e.target.value })}
+                      onBlur={() => isNew && r.isBase && void assist.checkCode(r.barcode ?? '')}
+                      onKeyDown={(e) => {
+                        if (isNew && r.isBase && e.key === 'Enter') {
+                          e.preventDefault()
+                          void assist.checkCode(r.barcode ?? '')
+                        }
+                      }}
+                      className="col-span-2 sm:col-span-1"
+                    />
                     <Field
                       label="Precio venta"
                       info="Lo que paga el cliente."

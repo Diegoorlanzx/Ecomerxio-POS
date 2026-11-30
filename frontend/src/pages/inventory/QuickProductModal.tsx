@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Banner, Button, Field, Modal, SelectField } from '../../components/ui'
 import { CategoryPicker } from '../../components/CategoryPicker'
+import { MasterNameField, MasterNotices, useMasterAssist } from '../../components/MasterAssist'
+import { ATTRIBUTION, reportMasterCreated } from '../../lib/masterCatalog'
 import { ApiError, http } from '../../lib/http'
 import { useAuth } from '../../lib/auth'
 import { money } from '../../lib/format'
@@ -10,6 +12,8 @@ import { UNIT_LABELS, type Category, type ProductDto } from '../../lib/posTypes'
  * Producto rápido: lo esencial para crear UN producto en segundos (nombre, precio, código, cuántos hay,
  * categoría). Lo demás toma los valores de la tienda y se completa después en la ficha.
  * Se usa en Inventario y en la caja (al escanear un código que no existe).
+ * Catálogo maestro: al escanear un código conocido, o al elegir una sugerencia en el Nombre, se llenan nombre, marca,
+ * unidad, categoría y foto; solo falta el precio.
  */
 export function QuickProductModal({
   categories,
@@ -20,6 +24,7 @@ export function QuickProductModal({
   onClose,
   onCreated,
   onMore,
+  onExisting,
 }: {
   categories: Category[]
   defaultTax: { name: string; rate: number }
@@ -30,10 +35,24 @@ export function QuickProductModal({
   onCreated: (p: ProductDto) => void
   /** Guardar y abrir la ficha completa (solo en Inventario). */
   onMore?: (p: ProductDto) => void
+  /** Eligió un producto que ya está en la tienda (para no repetirlo). Sin esto se usa onCreated. */
+  onExisting?: (p: ProductDto) => void
 }) {
   const { can } = useAuth()
   const seeCosts = can('COSTOS_VER')
-  const [f, setF] = useState({ name: initialName, barcode: initialBarcode, price: '', cost: '', stock: '', unit: 'UNIDAD', categoryId: '' })
+  const [f, setF] = useState({ name: initialName, barcode: initialBarcode, price: '', cost: '', stock: '', unit: 'UNIDAD', categoryId: '', brand: '' })
+  const [cats, setCats] = useState<Category[]>(categories)
+  const focusPrice = () => setTimeout(() => document.querySelector<HTMLInputElement>('[data-quick-price]')?.focus(), 30)
+  const assist = useMasterAssist({
+    enabled: true,
+    onFill: (m) => setF((x) => ({ ...x, name: m.name, unit: m.unit, brand: m.brand ?? '', categoryId: m.categoryId ?? x.categoryId })),
+    onCategories: setCats,
+  })
+  // Llegó con un código escaneado en la caja: se busca en el catálogo de una vez.
+  useEffect(() => {
+    if (initialBarcode) void assist.checkCode(initialBarcode).then((found) => found && focusPrice())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -49,6 +68,7 @@ export function QuickProductModal({
     const errs: Record<string, string> = {}
     if (!f.name.trim()) errs.name = 'escribe el nombre'
     if (!(price > 0)) errs.price = 'escribe el precio de venta'
+    if (assist.conflict && !assist.relation) errs.conflict = 'elige si es el mismo producto u otra presentación'
     setFields(errs)
     if (Object.keys(errs).length) return
     setSaving(true)
@@ -58,6 +78,8 @@ export function QuickProductModal({
       const p = await http<ProductDto>('/products', {
         body: {
           name: f.name.trim(),
+          brand: f.brand.trim() || undefined,
+          photo: assist.photo ?? undefined,
           unit: f.unit,
           trackStock: true,
           cost: seeCosts ? num(f.cost) : undefined,
@@ -68,6 +90,7 @@ export function QuickProductModal({
           presentations: [{ name: 'Unidad', factor: 1, barcode: f.barcode.trim() || undefined, price, minPrice: 0, isBase: true }],
         },
       })
+      reportMasterCreated(p.id, assist.picked?.id, assist.relation)
       if (more && onMore) onMore(p)
       else onCreated(p)
     } catch (e) {
@@ -124,8 +147,9 @@ export function QuickProductModal({
       }
     >
       <div className="space-y-3">
-        <p className="text-sm text-muted">Solo lo necesario para vender ya. Marca, foto, impuestos y stock mínimo los completas después en la ficha.</p>
+        <p className="text-sm text-muted">Escanea el código o escribe el nombre: si está en la base de Ecomerxio se llena solo y pones el precio.</p>
         {error && <Banner>{error}</Banner>}
+        {fields.conflict && <Banner tone="warning">Antes de guardar, {fields.conflict}.</Banner>}
         <Field
           label="Código de barras"
           info="Escanéalo con el lector o la cámara. Si no tiene, déjalo vacío."
@@ -133,28 +157,46 @@ export function QuickProductModal({
           autoFocus={!initialBarcode}
           inputMode="numeric"
           onChange={(e) => setF({ ...f, barcode: e.target.value })}
-          // El lector termina con Enter: pasa al nombre en vez de guardar.
+          onBlur={() => void assist.checkCode(f.barcode)}
+          // El lector termina con Enter: busca en el catálogo; si está, pasa al precio; si no, al nombre.
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault()
-              document.querySelector<HTMLInputElement>('[data-quick-name]')?.focus()
+              void assist.checkCode(f.barcode).then((found) => {
+                if (found) focusPrice()
+                else document.querySelector<HTMLInputElement>('[data-quick-name]')?.focus()
+              })
             }
           }}
           error={fields.barcode}
           placeholder="Opcional"
         />
-        <Field
-          data-quick-name
+        <MasterNameField
           label="Nombre"
+          inputProps={{ 'data-quick-name': true }}
           autoFocus={!!initialBarcode}
           value={f.name}
-          onChange={(e) => setF({ ...f, name: e.target.value })}
-          onKeyDown={submitOnEnter}
+          onChange={(v) => setF({ ...f, name: v })}
+          onPick={(i) => void assist.pickSuggestion(i, f.barcode).then(focusPrice)}
+          onEnter={() => void save(false)}
           error={fields.name}
-          placeholder="Ej: Gaseosa Postobón manzana 400 ml"
+          placeholder="Escribe y elige, ej: tapa azul, atún, arroz diana"
+        />
+        <MasterNotices
+          assist={assist}
+          existingLabel={onExisting ? 'Abrir ese producto' : 'Usar ese producto'}
+          onUseExisting={async (id) => {
+            try {
+              const p = await http<ProductDto>(`/products/${id}`)
+              if (onExisting) onExisting(p)
+              else onCreated(p)
+            } catch {
+              setError('No se pudo abrir el producto')
+            }
+          }}
         />
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Precio de venta" inputMode="numeric" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} onKeyDown={submitOnEnter} error={fields.price} placeholder="$" />
+          <Field label="Precio de venta" data-quick-price inputMode="numeric" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} onKeyDown={submitOnEnter} error={fields.price} placeholder="$" />
           {seeCosts ? (
             <Field
               label="Costo (opcional)"
@@ -185,7 +227,8 @@ export function QuickProductModal({
             ))}
           </SelectField>
         </div>
-        <CategoryPicker categories={categories} value={f.categoryId} onChange={(id) => setF({ ...f, categoryId: id })} error={fields.categoryId} />
+        <CategoryPicker categories={cats} value={f.categoryId} onChange={(id) => setF({ ...f, categoryId: id })} error={fields.categoryId} />
+        {assist.picked && <p className="text-[10px] text-slate-400">{ATTRIBUTION}</p>}
       </div>
     </Modal>
   )

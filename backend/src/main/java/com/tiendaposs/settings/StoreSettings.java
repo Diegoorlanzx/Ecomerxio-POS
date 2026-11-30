@@ -69,6 +69,8 @@ public class StoreSettings {
     public String businessType = "TIENDA";
     /** Fotos en las tarjetas de producto del POS. Apagado = tarjetas compactas (más productos a la vista). */
     public boolean productPhotos = true;
+    /** Los productos nuevos de la tienda (sin precios) ayudan al catálogo maestro compartido (V49). */
+    public boolean shareCatalog = true;
     public String modules = "LOTES,CUENTAS_ABIERTAS,COMPRAS";
     public String scalePrefixes = "20,21,22,23,24,25,26,27,28,29";
     public String scaleMode = "PESO";

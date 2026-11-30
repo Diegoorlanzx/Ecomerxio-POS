@@ -41,6 +41,8 @@ public abstract class AbstractIntegrationTest {
         r.add("spring.datasource.password", () -> "postgres");
         r.add("app.rate-limit.enabled", () -> "false");
         r.add("app.scheduler.enabled", () -> "false");
+        // Sin llamadas a Open Food Facts en las pruebas (el catálogo maestro sí se carga desde el archivo).
+        r.add("app.master-catalog.photos-enabled", () -> "false");
     }
 
     @Autowired

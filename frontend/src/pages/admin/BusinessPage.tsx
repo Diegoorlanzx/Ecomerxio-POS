@@ -15,6 +15,7 @@ export default function BusinessPage() {
   const [enabled, setEnabled] = useState<Set<string>>(new Set())
   const [scale, setScale] = useState({ prefixes: '', mode: 'PESO' as 'PESO' | 'PRECIO', plu: 5 })
   const [photos, setPhotos] = useState(true)
+  const [share, setShare] = useState(true)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -26,6 +27,7 @@ export default function BusinessPage() {
         setEnabled(new Set(d.enabled))
         setScale({ prefixes: d.scalePrefixes, mode: d.scaleMode, plu: d.scalePluDigits })
         setPhotos(d.productPhotos !== false)
+        setShare(d.shareCatalog !== false)
       })
       .catch((e) => setError(e.message))
   }, [])
@@ -48,7 +50,7 @@ export default function BusinessPage() {
     try {
       const d = await api<ModulesDto>('/settings/pos/modules', {
         method: 'PUT',
-        body: { businessType: type, modules: [...enabled], scalePrefixes: scale.prefixes, scaleMode: scale.mode, scalePluDigits: scale.plu, productPhotos: photos },
+        body: { businessType: type, modules: [...enabled], scalePrefixes: scale.prefixes, scaleMode: scale.mode, scalePluDigits: scale.plu, productPhotos: photos, shareCatalog: share },
       })
       setData(d)
       setEnabled(new Set(d.enabled))
@@ -137,6 +139,21 @@ export default function BusinessPage() {
               hint="Aplica a la caja y a la tienda en línea. Apágalo si tus productos no tienen foto: las tarjetas quedan más pequeñas y caben muchos más productos."
             />
           </div>
+        </Card>
+      </section>
+
+      <section>
+        <SectionLabel>Catálogo compartido de productos</SectionLabel>
+        <Card className="px-4">
+          <div className={canEdit ? '' : 'pointer-events-none opacity-70'}>
+            <Toggle
+              checked={share}
+              onChange={setShare}
+              label="Ayudar a completar la base de productos"
+              hint="Cuando creas un producto con un código de barras que la base de Ecomerxio no tiene, se comparte SOLO el código, el nombre, la marca y la categoría (nunca tus precios, costos, existencias ni datos de tu negocio). Cuando varias tiendas coinciden, queda disponible para todas y se llena solo al escanearlo."
+            />
+          </div>
+          <p className="pb-3 text-[11px] text-slate-400">Datos de productos: Open Food Facts y colaboradores (licencia ODbL) y tiendas de Ecomerxio.</p>
         </Card>
       </section>
 

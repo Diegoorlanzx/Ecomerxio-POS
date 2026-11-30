@@ -46,7 +46,7 @@ const STEPS: WizardStep[] = [
     },
   },
   { id: 'categories', label: 'Categorías', description: 'Agrupa tus productos (bebidas, aseo…)', to: '/inventario', check: async () => (await list('/categories')) > 0 },
-  { id: 'products', label: 'Primeros productos', description: 'Crea al menos un artículo para vender', to: '/inventario', check: async () => (await count('/products?level=ITEMS&size=1')) > 0 },
+  { id: 'products', label: 'Primeros productos', description: 'Escanea el código y se llena solo, o agrega frutas, verduras, carnes y licores de un clic', to: '/inventario?comunes=1', check: async () => (await count('/products?level=ITEMS&size=1')) > 0 },
   {
     id: 'costs',
     label: 'Costos, precios y existencias',
