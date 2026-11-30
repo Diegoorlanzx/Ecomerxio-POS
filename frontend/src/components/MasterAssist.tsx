@@ -134,7 +134,7 @@ export function MasterNameField({
         >
           {items.map((i, n) => (
             <li
-              key={i.id}
+              key={i.id ?? `off-${i.barcode}`}
               role="option"
               aria-selected={n === active}
               onMouseDown={(e) => {
@@ -149,6 +149,8 @@ export function MasterNameField({
                 <span className="line-clamp-2 min-w-0 flex-1 text-sm leading-snug font-semibold text-ink">{i.displayName}</span>
                 {i.inStoreProductId ? (
                   <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-bold text-warning-ink">Ya está en tu tienda</span>
+                ) : i.status === 'OPEN_FOOD_FACTS' ? (
+                  <span className="shrink-0 rounded-full bg-line-soft px-2 py-0.5 text-[10px] font-bold text-muted">Open Food Facts</span>
                 ) : null}
               </div>
               <div className="flex flex-wrap gap-x-2 text-[11px] text-muted">
@@ -241,9 +243,16 @@ export function useMasterAssist({
   }
 
   /** Eligió una sugerencia por nombre. Si trae otro código real que el escaneado, hay que preguntar. */
-  async function pickSuggestion(i: MasterItem, currentCode: string) {
+  async function pickSuggestion(picked: MasterItem, currentCode: string) {
     const c = currentCode.trim()
     setNotice(null)
+    // Sugerencia de Open Food Facts que aún no está en la base: al pedir su código, el servidor la guarda y la devuelve con id.
+    let i = picked
+    if (i.id == null && i.barcode) {
+      setNotice('searching')
+      i = (await lookupMasterCode(i.barcode)) ?? i
+      setNotice(null)
+    }
     if (i.codeType === 'REAL' && i.barcode && c && i.barcode !== c) setConflict(i)
     else setConflict(null)
     // Sin código escaneado: la sugerencia trae su código de barras (así el lector lo reconoce en la caja).

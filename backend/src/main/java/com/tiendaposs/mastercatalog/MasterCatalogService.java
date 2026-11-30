@@ -79,6 +79,17 @@ public class MasterCatalogService {
         jdbc.update("""
                 INSERT INTO master_misses (barcode) VALUES (?)
                 ON CONFLICT (barcode) DO UPDATE SET misses = master_misses.misses + 1, last_at = now()""", code);
+        Long t = TenantContext.get();
+        if (t != null) jdbc.update("INSERT INTO master_miss_tenants (barcode, tenant_id) VALUES (?, ?) ON CONFLICT DO NOTHING", code, t);
+        recordScan("not_found");
+    }
+
+    /** Cobertura diaria (Fase 8): {@code column} = found_base, found_off o not_found. */
+    @Transactional
+    public void recordScan(String column) {
+        if (!Set.of("found_base", "found_off", "not_found").contains(column)) return;
+        jdbc.update("INSERT INTO master_scan_days (day, " + column + ") VALUES (current_date, 1) "
+                + "ON CONFLICT (day) DO UPDATE SET " + column + " = master_scan_days." + column + " + 1");
     }
 
     /**

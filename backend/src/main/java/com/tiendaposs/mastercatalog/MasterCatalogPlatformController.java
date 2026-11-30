@@ -22,9 +22,14 @@ public class MasterCatalogPlatformController {
 
     private final String key;
     private final MasterCatalogAdminService admin;
+    private final MasterImportService imports;
+    private final MasterJobsService jobs;
     private final RateLimiter limiter;
 
-    public MasterCatalogPlatformController(@Value("${app.platform.admin-key:}") String key, MasterCatalogAdminService admin, RateLimiter limiter) {
+    public MasterCatalogPlatformController(@Value("${app.platform.admin-key:}") String key, MasterCatalogAdminService admin, RateLimiter limiter,
+                                           MasterImportService imports, MasterJobsService jobs) {
+        this.imports = imports;
+        this.jobs = jobs;
         this.key = key == null ? "" : key.trim();
         this.admin = admin;
         this.limiter = limiter;
@@ -124,5 +129,75 @@ public class MasterCatalogPlatformController {
         check(k);
         admin.setApiKeyActive(id, r.active());
         return Map.of("ok", true);
+    }
+
+    // ---------------- PLAN_FUENTES_CATALOGO ----------------
+
+    /** Fase 3: importar una lista (Excel o CSV). Con apply=false solo muestra la vista previa. */
+    @PostMapping("/import")
+    public MasterImportService.ImportResult importList(@RequestHeader(value = "X-Platform-Key", required = false) String k,
+                                                      @RequestBody MasterImportService.ImportRequest r) {
+        check(k);
+        return imports.importList(r);
+    }
+
+    /** Fase 3: un producto suelto en la base. */
+    @PostMapping("/items")
+    public Map<String, Object> create(@RequestHeader(value = "X-Platform-Key", required = false) String k, @RequestBody MasterImportService.NewItem it) {
+        check(k);
+        return imports.create(it);
+    }
+
+    @GetMapping("/jobs")
+    public List<Map<String, Object>> jobs(@RequestHeader(value = "X-Platform-Key", required = false) String k) {
+        check(k);
+        return jobs.status();
+    }
+
+    /** Corre una tarea ya (BACKFILL, OFF_SYNC, OFF_UPLOAD) aunque esté pausada. */
+    @PostMapping("/jobs/{name}/run")
+    public Map<String, Object> runJob(@RequestHeader(value = "X-Platform-Key", required = false) String k, @PathVariable String name) {
+        check(k);
+        if (!MasterJobsService.JOBS.contains(name)) throw ApiException.notFound("No existe");
+        // En segundo plano: la sincronización puede tardar minutos y Ecomerxio espera la respuesta máx. 30 s.
+        java.util.concurrent.CompletableFuture.runAsync(() -> jobs.run(name, true));
+        return Map.of("note", "Tarea iniciada: el resultado aparece aquí en unos minutos");
+    }
+
+    public record JobRequest(boolean enabled) {
+    }
+
+    @PutMapping("/jobs/{name}")
+    public Map<String, Object> setJob(@RequestHeader(value = "X-Platform-Key", required = false) String k, @PathVariable String name,
+                                      @RequestBody JobRequest r) {
+        check(k);
+        if (!MasterJobsService.JOBS.contains(name)) throw ApiException.notFound("No existe");
+        jobs.setEnabled(name, r.enabled());
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/photos")
+    public List<Map<String, Object>> photos(@RequestHeader(value = "X-Platform-Key", required = false) String k,
+                                            @RequestParam(required = false) String status) {
+        check(k);
+        return admin.photos(status);
+    }
+
+    public record PhotoStatus(String status) {
+    }
+
+    @PutMapping("/photos/{id}")
+    public Map<String, Object> photoStatus(@RequestHeader(value = "X-Platform-Key", required = false) String k, @PathVariable Long id,
+                                           @RequestBody PhotoStatus r) {
+        check(k);
+        admin.setPhotoStatus(id, r.status());
+        return Map.of("ok", true);
+    }
+
+    /** Fase 8: nombres en MAYÚSCULAS sostenidas → formato normal. */
+    @PostMapping("/fix-caps")
+    public Map<String, Object> fixCaps(@RequestHeader(value = "X-Platform-Key", required = false) String k) {
+        check(k);
+        return Map.of("fixed", admin.fixCaps());
     }
 }

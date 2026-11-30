@@ -15,12 +15,13 @@ import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /** Consulta en vivo a Open Food Facts (simulado) cuando un código no está en el catálogo maestro. */
-@TestPropertySource(properties = "tp.test=off-lookup")   // contexto propio (además del @MockBean)
+@TestPropertySource(properties = {"tp.test=off-lookup", "app.master-catalog.off-user=ecomerxio-test", "app.master-catalog.off-password=x", "app.master-catalog.off-search-pause-ms=0"})   // contexto propio (además del @MockBean)
 class MasterOffLookupIT extends AbstractIntegrationTest {
 
     static {
@@ -47,7 +48,8 @@ class MasterOffLookupIT extends AbstractIntegrationTest {
     }
 
     private static String code() {
-        return "299" + String.format("%010d", ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
+        // Código EAN-13 válido (prefijo 7709 + 8 dígitos al azar + dígito de control) que no está en la base.
+        return MasterText.withCheckDigit("7709" + String.format("%08d", ThreadLocalRandom.current().nextLong(10_000_000L, 99_999_999L)));
     }
 
     private JsonNode product(String body) throws Exception {
@@ -112,5 +114,59 @@ class MasterOffLookupIT extends AbstractIntegrationTest {
         assertThat(MasterCategorizer.categorize("OFF", "Club Colombia Roja", List.of("en:alcoholic-beverages"))).isEqualTo("Licores: Cervezas");
         assertThat(MasterCategorizer.categorize("OFF", "Galletas de avena", List.of())).isEqualTo("Galletas y ponqués");
         assertThat(MasterCategorizer.displayName("CREMA DE LECHE", "Alpina", "200 ml")).isEqualTo("Crema de Leche Alpina 200 ml");
+    }
+
+    @Autowired
+    MasterJobsService jobs;
+
+    @Test
+    void laSincronizacionSemanalTraeLoNuevoDeColombia() throws Exception {
+        String a = code(), b = code();
+        when(client.search(org.mockito.ArgumentMatchers.contains("en:colombia"), eq(1), anyInt(), eq("-last_modified_t"))).thenReturn(Optional.of(product(
+                "{\"page_count\":1,\"hits\":[{\"code\":\"" + a + "\",\"product_name\":\"Bocadillo Veleño Lonja\",\"brands\":[\"xx:dona-fanny\"],"
+                        + "\"quantity\":\"250 g\",\"last_modified_t\":1800000000},{\"code\":\"7702367001028\",\"product_name\":\"codigo malo\"}]}")));
+        when(client.search(org.mockito.ArgumentMatchers.contains("en:ecuador"), eq(1), anyInt(), anyString())).thenReturn(Optional.of(product(
+                "{\"page_count\":1,\"hits\":[{\"code\":\"" + b + "\",\"product_name\":\"Café molido tradicional\",\"brands\":[\"sello-rojo\"]}]}")));
+        String note = jobs.run("OFF_SYNC", true);
+        assertThat(note).startsWith("2 productos nuevos");
+        assertThat(jdbc.queryForObject("SELECT display_name FROM master_products WHERE barcode = ?", String.class, a)).isEqualTo("Bocadillo Veleño Lonja Dona Fanny 250 g");
+        assertThat(jdbc.queryForObject("SELECT origin FROM master_products WHERE barcode = ?", String.class, b)).isEqualTo("OFF_SYNC");
+        assertThat(jdbc.queryForObject("SELECT cursor_ts FROM master_jobs WHERE name = 'OFF_SYNC'", Long.class)).isEqualTo(1800000000L);
+        // Pausada no corre sola (pero sí a mano).
+        jobs.setEnabled("OFF_SYNC", false);
+        assertThat(jobs.run("OFF_SYNC", false)).isEqualTo("pausada");
+        jobs.setEnabled("OFF_SYNC", true);
+    }
+
+    @Test
+    void elBuscadorPorNombreCompletaConOpenFoodFactsSiLaBaseTraePoco() throws Exception {
+        String c = code();
+        when(client.search(org.mockito.ArgumentMatchers.contains("zzqx unico"), anyInt(), anyInt(), org.mockito.ArgumentMatchers.isNull())).thenReturn(Optional.of(product(
+                "{\"hits\":[{\"code\":\"" + c + "\",\"product_name\":\"Zzqx unico importado\",\"brands\":[\"acme\"],\"quantity\":\"100 g\"}]}")));
+        String t = newStore().ownerToken();
+        JsonNode r = body(mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/master-catalog/search")
+                .param("q", "zzqx unico").header("Authorization", bearer(t))));
+        assertThat(r.size()).isEqualTo(1);
+        assertThat(r.get(0).get("status").asText()).isEqualTo("OPEN_FOOD_FACTS");
+        assertThat(r.get(0).path("id").isMissingNode() || r.get(0).path("id").isNull()).isTrue();
+        // Al elegirlo, la app pide el código y queda guardado en la base.
+        when(client.product(eq("world.openfoodfacts.org"), eq(c))).thenReturn(Optional.of(product("{\"product_name\":\"Zzqx unico importado\",\"brands\":\"Acme\"}")));
+        assertThat(api.get("/api/master-catalog/code/" + c, t).expect(200).json().get("id").asLong()).isPositive();
+    }
+
+    @Test
+    void loAprobadoEnEcomerxioSeSubeAOpenFoodFacts() throws Exception {
+        String c = code();
+        jdbc.update("INSERT INTO master_products (barcode, code_type, name, display_name, name_search, unit, source, status, origin, uses) "
+                + "VALUES (?, 'REAL', 'Mantecada casera', 'Mantecada casera', 'mantecada casera', 'UNIDAD', 'TIENDAS', 'ACTIVO', 'FACTURA', 100000)", c);
+        when(client.write(anyString(), anyString(), org.mockito.ArgumentMatchers.anyMap())).thenReturn(null);
+        String note = jobs.run("OFF_UPLOAD", true);
+        assertThat(note).contains("subidos");
+        assertThat(jdbc.queryForObject("SELECT status FROM master_off_uploads WHERE barcode = ?", String.class, c)).isEqualTo("SUBIDO");
+        verify(client).write(eq("ecomerxio-test"), eq("x"), org.mockito.ArgumentMatchers.argThat(m -> c.equals(m.get("code"))
+                && "Colombia".equals(m.get("countries")) && "Mantecada casera".equals(m.get("product_name_es"))));
+        // No se vuelve a subir.
+        jobs.run("OFF_UPLOAD", true);
+        verify(client, times(1)).write(anyString(), anyString(), org.mockito.ArgumentMatchers.argThat(m -> c.equals(m.get("code"))));
     }
 }

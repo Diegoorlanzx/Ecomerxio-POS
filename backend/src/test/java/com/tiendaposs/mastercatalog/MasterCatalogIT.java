@@ -43,7 +43,8 @@ class MasterCatalogIT extends AbstractIntegrationTest {
 
     /** Un código EAN-13 al azar que no existe en la base (prefijo 299: uso interno, nunca está en Open Food Facts). */
     private static String randomCode() {
-        return "299" + String.format("%010d", ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L));
+        // Código EAN-13 válido (prefijo 7709 + 8 dígitos al azar + dígito de control) que no está en la base.
+        return MasterText.withCheckDigit("7709" + String.format("%08d", ThreadLocalRandom.current().nextLong(10_000_000L, 99_999_999L)));
     }
 
     private long createProduct(String token, String name, String barcode, Long categoryId) throws Exception {

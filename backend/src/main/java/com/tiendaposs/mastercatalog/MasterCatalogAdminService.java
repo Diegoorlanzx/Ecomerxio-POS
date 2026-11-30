@@ -43,9 +43,29 @@ public class MasterCatalogAdminService {
         out.put("fromOpenFoodFactsLivePeriod", jdbc.queryForObject("SELECT count(*) FROM master_products WHERE live_lookup "
                 + "AND created_at > now() - make_interval(days => ?)", Long.class, d));
         out.put("pendingCodesFilled", jdbc.queryForObject("SELECT count(*) FROM master_contributions WHERE kind = 'CODIGO_PENDIENTE' AND status = 'APLICADO'", Long.class));
-        out.put("topMisses", jdbc.queryForList("SELECT barcode, misses, last_at AS \"lastAt\" FROM master_misses mm "
-                + "WHERE NOT EXISTS (SELECT 1 FROM master_products m WHERE m.barcode = mm.barcode AND m.status = 'ACTIVO') "
-                + "ORDER BY misses DESC, last_at DESC LIMIT 30"));
+        // Faltantes priorizados: los más escaneados que siguen sin estar, con cuántas tiendas distintas los buscaron (Fase 8).
+        out.put("topMisses", jdbc.queryForList("SELECT mm.barcode, mm.misses, mm.last_at AS \"lastAt\", "
+                + "(SELECT count(*) FROM master_miss_tenants t WHERE t.barcode = mm.barcode) AS stores FROM master_misses mm "
+                + "WHERE mm.misses > 0 AND NOT EXISTS (SELECT 1 FROM master_products m WHERE m.barcode = mm.barcode AND m.status = 'ACTIVO') "
+                + "ORDER BY stores DESC, mm.misses DESC, mm.last_at DESC LIMIT 30"));
+        // Cobertura por semana: % de escaneos en "Nuevo producto" que se encontraron (meta 85 %).
+        out.put("coverage", jdbc.queryForList("""
+                SELECT to_char(date_trunc('week', day), 'YYYY-MM-DD') AS week, sum(found_base) AS "foundBase", sum(found_off) AS "foundOff",
+                       sum(not_found) AS "notFound",
+                       round(100.0 * sum(found_base + found_off) / nullif(sum(found_base + found_off + not_found), 0), 1) AS pct
+                FROM master_scan_days WHERE day > current_date - 84 GROUP BY 1 ORDER BY 1"""));
+        // Por fuente: productos en la base y qué pasó con los aportes de cada origen.
+        out.put("bySource", jdbc.queryForList("""
+                SELECT coalesce(origin, 'ARCHIVO') AS origin, count(*) FILTER (WHERE status = 'ACTIVO') AS active,
+                       count(*) FILTER (WHERE status = 'EN_REVISION') AS review, count(*) FILTER (WHERE status = 'RECHAZADO') AS rejected
+                FROM master_products GROUP BY 1 ORDER BY 2 DESC"""));
+        out.put("contributionsBySource", jdbc.queryForList("""
+                SELECT origin, count(*) AS total, count(*) FILTER (WHERE status = 'APLICADO') AS applied,
+                       count(*) FILTER (WHERE status = 'PENDIENTE') AS pending, count(*) FILTER (WHERE status = 'RECHAZADO') AS rejected
+                FROM master_contributions GROUP BY origin ORDER BY total DESC"""));
+        out.put("capsNames", jdbc.queryForObject("SELECT count(*) FROM master_products WHERE status = 'ACTIVO' AND display_name ~ '[A-Za-z]' "
+                + "AND (display_name = upper(display_name) OR display_name = lower(display_name))", Long.class));
+        out.put("sharedPhotos", jdbc.queryForObject("SELECT count(*) FROM master_photos WHERE status = 'ACTIVO'", Long.class));
         out.put("versions", jdbc.queryForList("SELECT version, rows, loaded_at AS \"loadedAt\" FROM master_catalog_versions ORDER BY version DESC"));
         return out;
     }
@@ -139,6 +159,32 @@ public class MasterCatalogAdminService {
     }
 
     public record ItemUpdate(String displayName, String brand, String quantity, String unit, String category, String status, String barcode) {
+    }
+
+    /** Fase 8: arregla los nombres en MAYÚSCULAS o minúsculas sostenidas ("ATUN LOMITOS" → "Atun Lomitos"). */
+    @Transactional
+    public int fixCaps() {
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id, display_name FROM master_products WHERE status <> 'RECHAZADO' "
+                + "AND display_name ~ '[A-Za-z]' AND (display_name = upper(display_name) OR display_name = lower(display_name))");
+        for (Map<String, Object> r : rows) {
+            String d = MasterCategorizer.displayName((String) r.get("display_name"), null, null);
+            jdbc.update("UPDATE master_products SET display_name = ?, name_search = ?, updated_at = now() WHERE id = ?", d, MasterText.fold(d), r.get("id"));
+        }
+        return rows.size();
+    }
+
+    /** Fase 6: fotos que compartieron las tiendas (las más nuevas primero), para quitar las malas. */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> photos(String status) {
+        return jdbc.queryForList("SELECT ph.id, ph.barcode, ph.data, ph.status, ph.created_at AS \"createdAt\", m.display_name AS \"displayName\" "
+                + "FROM master_photos ph LEFT JOIN master_products m ON m.barcode = ph.barcode AND m.status <> 'RECHAZADO' "
+                + "WHERE ph.status = ? ORDER BY ph.id DESC LIMIT 60", status == null ? "ACTIVO" : status);
+    }
+
+    @Transactional
+    public void setPhotoStatus(Long id, String status) {
+        if (!Set.of("ACTIVO", "RECHAZADO").contains(status)) throw ApiException.field("status", "estado no válido");
+        if (jdbc.update("UPDATE master_photos SET status = ? WHERE id = ?", status, id) == 0) throw ApiException.notFound("No existe");
     }
 
     @Transactional

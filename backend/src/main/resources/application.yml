@@ -109,6 +109,11 @@ app:
   # Llave compartida con el backend de Ecomerxio para su Super Admin (/api/platform). Vacía = API apagada.
   platform:
     admin-key: ${PLATFORM_ADMIN_KEY:}
+  # Catálogo maestro de productos (docs/PLAN_CATALOGO_MAESTRO.md y PLAN_FUENTES_CATALOGO.md).
+  master-catalog:
+    # Cuenta gratuita de Ecomerxio en Open Food Facts para devolverle los productos aprobados (vacía = no se sube nada).
+    off-user: ${OFF_USER:}
+    off-password: ${OFF_PASSWORD:}
   # Escudo de la API (web/RequestGuardFilter): peticiones por IP y minuto, y tamaño máximo del cuerpo.
   guard:
     per-minute: ${GUARD_PER_MINUTE:600}

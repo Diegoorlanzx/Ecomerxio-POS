@@ -19,10 +19,12 @@ public class MasterCatalogController {
     private final MasterPacksService packs;
     private final MasterPhotoService photos;
     private final MasterOffLookupService off;
+    private final MasterOffSearchService offSearch;
 
     public MasterCatalogController(MasterCatalogService master, MasterContributionService contributions, MasterPacksService packs,
-                                   MasterPhotoService photos, MasterOffLookupService off) {
+                                   MasterPhotoService photos, MasterOffLookupService off, MasterOffSearchService offSearch) {
         this.off = off;
+        this.offSearch = offSearch;
         this.master = master;
         this.contributions = contributions;
         this.packs = packs;
@@ -37,7 +39,13 @@ public class MasterCatalogController {
     @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
     public MasterItem byCode(@PathVariable String code) {
         Optional<MasterItem> found = master.byCode(code, false);
-        if (found.isEmpty() && off.lookupAndSave(code.trim())) found = master.byCode(code, false);
+        boolean scan = MasterText.isBarcode(code);
+        if (found.isPresent()) {
+            if (scan) master.recordScan("found_base");
+        } else if (off.lookupAndSave(code.trim())) {
+            found = master.byCode(code, false);
+            if (scan && found.isPresent()) master.recordScan("found_off");
+        }
         if (found.isEmpty()) master.recordMiss(code);
         return found.orElseThrow(() -> ApiException.notFound("No está en el catálogo"));
     }
@@ -47,7 +55,14 @@ public class MasterCatalogController {
     @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
     public List<MasterItem> search(@RequestParam String q, @RequestParam(defaultValue = "8") int limit) {
         if (q.length() > 80) throw ApiException.badRequest("Búsqueda muy larga");
-        return master.search(q, limit);
+        List<MasterItem> items = master.search(q, limit);
+        // Pocas sugerencias en la base: se completa con Open Food Facts (primero lo vendido en Colombia).
+        if (items.size() < 3 && q.trim().length() >= 3) {
+            List<MasterItem> more = new java.util.ArrayList<>(items);
+            more.addAll(offSearch.search(q, Math.min(limit, 8) - items.size()));
+            return more;
+        }
+        return items;
     }
 
     public record CategoryPath(String path) {
@@ -65,6 +80,17 @@ public class MasterCatalogController {
     @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
     public MasterContributionService.CreatedResult created(@RequestBody MasterContributionService.CreatedRequest r) {
         return contributions.recordCreation(r);
+    }
+
+    public record ShareRequest(Long productId) {
+    }
+
+    /** Fase 6: la tienda acepta compartir la foto de su producto con la base (solo si la base no tiene foto de ese código). */
+    @PostMapping("/photo-share")
+    @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
+    public MasterPhotoService.ShareResult sharePhoto(@RequestBody ShareRequest r) {
+        if (r.productId() == null) throw ApiException.field("productId", "falta el producto");
+        return photos.share(com.tiendaposs.tenant.TenantContext.require(), r.productId());
     }
 
     @GetMapping("/photo/{barcode}")

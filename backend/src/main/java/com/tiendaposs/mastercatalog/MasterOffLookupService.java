@@ -48,7 +48,7 @@ public class MasterOffLookupService {
 
     /** true si lo encontró en Open Food Facts y quedó guardado en el catálogo maestro. */
     public boolean lookupAndSave(String barcode) {
-        if (!enabled || !MasterText.isBarcode(barcode)) return false;
+        if (!enabled || !MasterText.validGtin(barcode)) return false;
         Integer recent = jdbc.queryForObject("SELECT count(*) FROM master_misses WHERE barcode = ? AND off_checked_at > now() - make_interval(days => ?)",
                 Integer.class, barcode, RETRY_DAYS);
         if (recent != null && recent > 0) return false;
@@ -78,11 +78,24 @@ public class MasterOffLookupService {
                     ON CONFLICT (barcode) DO UPDATE SET off_checked_at = now()""", barcode);
             return false;
         }
+        return saveFromOff(source, product, barcode, "OFF_VIVO");
+    }
+
+    /**
+     * Guarda en el catálogo maestro un producto de Open Food Facts (de la API de producto o de un resultado de búsqueda: las
+     * marcas y categorías vienen como texto o como lista). {@code origin}: OFF_VIVO (al escanear), OFF_SYNC (semanal) u
+     * OFF_BUSQUEDA (elegido en el buscador por nombre). Devuelve true si quedó (o ya estaba) activo.
+     */
+    public boolean saveFromOff(String source, JsonNode product, String barcode, String origin) {
+        if (!MasterText.validGtin(barcode)) return false;
         String name = name(product);
-        String brand = firstBrand(product.path("brands").asText(""));
+        if (!MasterText.usefulName(name)) return false;
+        JsonNode brands = product.path("brands");
+        String brand = brands.isArray() ? (brands.size() > 0 ? cleanTag(brands.get(0).asText("")) : null) : firstBrand(brands.asText(""));
         String quantity = MasterText.blank(product.path("quantity").asText(""));
         List<String> tags = new ArrayList<>();
         product.path("categories_tags").forEach(t -> tags.add(t.asText()));
+        if (tags.isEmpty()) product.path("categories").forEach(t -> tags.add(t.asText()));
         String display = MasterCategorizer.displayName(name, brand, quantity);
         String category = MasterCategorizer.categorize(source, name, tags);
         String photo = product.path("image_front_url").asText(product.path("image_front_small_url").asText(""));
@@ -91,17 +104,27 @@ public class MasterOffLookupService {
             // en vez de duplicarlo.
             int n = jdbc.update("""
                     INSERT INTO master_products (barcode, code_type, name, display_name, name_search, brand, quantity, unit, category, source,
-                                                 status, photo_url, dataset_key, live_lookup)
-                    VALUES (?, 'REAL', ?, ?, ?, ?, ?, 'UNIDAD', ?, ?, 'ACTIVO', ?, ?, true)
+                                                 status, photo_url, dataset_key, live_lookup, origin)
+                    VALUES (?, 'REAL', ?, ?, ?, ?, ?, 'UNIDAD', ?, ?, 'ACTIVO', ?, ?, ?, ?)
                     ON CONFLICT DO NOTHING""",
                     barcode, cut(name, 200), cut(display, 200), cut(MasterText.fold(display), 400), cut(brand, 100), cut(quantity, 60),
-                    cut(category, 80), source, photo.isBlank() ? null : cut(photo, 400), "B:" + barcode);
+                    cut(category, 80), source, photo.isBlank() ? null : cut(photo, 400), "B:" + barcode, !"OFF_SYNC".equals(origin), origin);
             return n > 0 || exists(barcode);
         } catch (Exception e) {
             // Otra tienda lo guardó al mismo tiempo (índice único): igual quedó en la base.
             log.debug("No se guardó {} desde Open Food Facts: {}", barcode, e.toString());
             return exists(barcode);
         }
+    }
+
+    /** "xx:la-soberana" → "La Soberana" (las marcas de la búsqueda vienen como etiquetas). */
+    private static String cleanTag(String t) {
+        String s = t.contains(":") ? t.substring(t.indexOf(':') + 1) : t;
+        s = s.replace('-', ' ').trim();
+        if (s.isEmpty()) return null;
+        StringBuilder b = new StringBuilder();
+        for (String w : s.split(" ")) if (!w.isEmpty()) b.append(b.length() > 0 ? " " : "").append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+        return b.toString();
     }
 
     private boolean exists(String barcode) {

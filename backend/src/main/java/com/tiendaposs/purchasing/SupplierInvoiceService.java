@@ -61,6 +61,11 @@ public class SupplierInvoiceService {
     @org.springframework.context.annotation.Lazy
     private com.tiendaposs.accounting.AccountingService accounting;
 
+    /** Catálogo maestro (PLAN_FUENTES_CATALOGO Fase 1): las líneas de la factura ayudan a la base compartida (sin precios). */
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.tiendaposs.mastercatalog.MasterContributionService contributions;
+
     /** Para crear productos nuevos desde las líneas de la factura. */
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
@@ -187,10 +192,15 @@ public class SupplierInvoiceService {
         List<ReceiveLine> receive = new ArrayList<>();
         Set<String> usedBarcodes = new HashSet<>();
         int createdProducts = 0;
+        List<com.tiendaposs.mastercatalog.MasterContributionService.InvoiceLine> forCatalog = new ArrayList<>();
         for (ParsedLine pl : inv.lines()) {
             ImportLine c = chosen.get(pl.index());
             String name = "«" + (pl.description() == null ? "línea " + (pl.index() + 1) : pl.description()) + "»";
-            if (c != null && Boolean.TRUE.equals(c.skip())) continue;
+            if (c != null && Boolean.TRUE.equals(c.skip())) {
+                // También las líneas no recibidas aportan al catálogo (código + descripción del proveedor).
+                if (pl.barcode() != null) forCatalog.add(new com.tiendaposs.mastercatalog.MasterContributionService.InvoiceLine(pl.barcode(), pl.description(), null));
+                continue;
+            }
             if (c == null || (c.productId() == null && c.create() == null)) {
                 throw ApiException.field("lines", "elige el producto de " + name + ", créalo o márcala para no recibirla");
             }
@@ -206,6 +216,8 @@ public class SupplierInvoiceService {
                 p = createFromLine(t, pl, c.create(), factor, unitCost, usedBarcodes);
                 createdProducts++;
             }
+            // El producto con el que la tienda emparejó la línea (su nombre vale más que la descripción del proveedor).
+            if (pl.barcode() != null) forCatalog.add(new com.tiendaposs.mastercatalog.MasterContributionService.InvoiceLine(pl.barcode(), pl.description(), p.id));
             if (p.trackSerials) {
                 throw ApiException.field("lines", p.name + " lleva seriales: recíbelo desde la orden de compra para registrar cada uno");
             }
@@ -230,6 +242,16 @@ public class SupplierInvoiceService {
         if (inv.total().signum() > 0) rec.total = inv.total().setScale(2, RoundingMode.HALF_UP);
         if (inv.dueDate() != null) rec.dueDate = inv.dueDate();
         receipts.save(rec);
+        // Después de confirmar la recepción (en su propia transacción): así un problema del catálogo nunca la tumba.
+        if (!forCatalog.isEmpty()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            contributions.recordInvoice(t, forCatalog);
+                        }
+                    });
+        }
 
         SupplierInvoice si = new SupplierInvoice();
         si.tenantId = t;

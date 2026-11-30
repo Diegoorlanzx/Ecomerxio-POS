@@ -18,6 +18,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.*;
+import com.tiendaposs.mastercatalog.MasterContributionService;
 import java.util.stream.Collectors;
 
 /**
@@ -39,6 +40,11 @@ public class ProductCsvService {
     private final InventoryService inventory;
     private final AuditService audit;
     private final TransactionTemplate rowTx;
+
+    /** Catálogo maestro: los productos importados ayudan a la base compartida. */
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private MasterContributionService contributions;
 
     public ProductCsvService(ProductRepository products, PresentationRepository presentations, CategoryRepository categories,
                              CatalogService catalog, InventoryService inventory, AuditService audit,
@@ -125,6 +131,7 @@ public class ProductCsvService {
 
     /** Fila 0 = encabezado (claves técnicas); el resto, productos. */
     private ImportResult importTable(List<List<String>> lines) {
+        List<Long> createdIds = new ArrayList<>();
         Long t = TenantContext.require();
         AuthUser me = CurrentUser.get();
         if (lines.isEmpty()) throw ApiException.badRequest("El archivo está vacío");
@@ -139,7 +146,7 @@ public class ProductCsvService {
             Map<String, String> row = new HashMap<>();
             for (int c = 0; c < header.size() && c < cells.size(); c++) row.put(header.get(c), cells.get(c).trim());
             try {
-                Boolean isNew = rowTx.execute(st -> importRow(t, me, row));
+                Boolean isNew = rowTx.execute(st -> importRow(t, me, row, createdIds));
                 if (Boolean.TRUE.equals(isNew)) {
                     created++;
                     if (emptyNull(row.get("precio")) == null && warnings.size() < 200) {
@@ -160,10 +167,12 @@ public class ProductCsvService {
         final int c1 = created, u1 = updated, e1 = errors.size();
         rowTx.executeWithoutResult(st -> audit.sensitive("CATALOGO_IMPORTADO", "PRODUCT", null,
                 "Importó productos: " + c1 + " nuevos, " + u1 + " actualizados, " + e1 + " con error"));
+        // Catálogo maestro (PLAN_FUENTES_CATALOGO Fase 2): los productos nuevos con código de barras ayudan a la base (sin precios).
+        if (!createdIds.isEmpty()) contributions.recordProducts(t, createdIds, MasterContributionService.IMPORTACION);
         return new ImportResult(created, updated, errors, warnings);
     }
 
-    private boolean importRow(Long t, AuthUser me, Map<String, String> r) {
+    private boolean importRow(Long t, AuthUser me, Map<String, String> r, List<Long> createdIds) {
         String name = r.getOrDefault("nombre", "").replaceFirst("^'(?=[-=+@])", "");
         if (name.isBlank()) throw ApiException.badRequest("el nombre está vacío");
         String sku = r.getOrDefault("sku", "");
@@ -214,6 +223,7 @@ public class ProductCsvService {
         if (existing == null) {
             ProductDto dto = catalog.create(req);
             applyStatus(dto.id(), r.get("estado"));
+            createdIds.add(dto.id());
             return true;
         }
         catalog.update(existing.id, req);

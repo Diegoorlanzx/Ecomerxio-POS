@@ -4,7 +4,7 @@ import { Banner, Button, Field, Icon, Modal, SelectField, TextArea, Toggle } fro
 import { HelpTip } from '../../components/guide'
 import { CategoryPicker } from '../../components/CategoryPicker'
 import { MasterNameField, MasterNotices, useMasterAssist } from '../../components/MasterAssist'
-import { ATTRIBUTION, reportMasterCreated } from '../../lib/masterCatalog'
+import { ATTRIBUTION, fetchMasterPhoto, reportMasterCreated, shareMasterPhoto } from '../../lib/masterCatalog'
 import { api, ApiError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { imageToDataUrl, money, parsePesos } from '../../lib/format'
@@ -86,6 +86,10 @@ export default function ProductForm({
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [cats, setCats] = useState<Category[]>(categories)
+  // Fase 6 (catálogo): si la tienda sube su propia foto y la base no tiene foto de ese código, se le pregunta UNA vez si la comparte.
+  const [ownPhoto, setOwnPhoto] = useState(false)
+  const [shareAsk, setShareAsk] = useState<ProductDto | null>(null)
+  const [sharing, setSharing] = useState(false)
   // Catálogo maestro (solo al crear): el código o el nombre llenan nombre, marca, unidad, categoría y foto.
   const isNew = !product
   const assist = useMasterAssist({
@@ -120,6 +124,7 @@ export default function ProductForm({
         return
       }
       setF({ ...f, photo: data })
+      setOwnPhoto(true)
     } catch {
       setFields({ ...fields, photo: 'no se pudo leer la imagen' })
     }
@@ -189,6 +194,14 @@ export default function ProductForm({
         saved.membershipDays = r.membershipDays ?? null
       }
       if (isNew && saved?.id) reportMasterCreated(saved.id, assist.picked?.id, assist.relation)
+      const code = rows.find((r) => r.isBase)?.barcode?.trim() ?? ''
+      if (saved?.id && ownPhoto && f.photo && /^\d{8}$|^\d{12,14}$/.test(code) && !photoAsked(code)) {
+        markPhotoAsked(code)
+        if (!(await fetchMasterPhoto(code))) {
+          setShareAsk(saved)
+          return
+        }
+      }
       onSaved(saved, !product)
     } catch (e) {
       if (e instanceof ApiError) {
@@ -564,6 +577,41 @@ export default function ProductForm({
         </section>
         {product && <ProductSuppliers productId={product.id} />}
       </div>
+      {shareAsk && (
+        <Modal
+          open
+          onClose={() => onSaved(shareAsk, !product)}
+          title="¿Compartir la foto?"
+          footer={
+            <>
+              <Button variant="secondary" className="flex-1 sm:flex-none" onClick={() => onSaved(shareAsk, !product)}>
+                No, gracias
+              </Button>
+              <div className="hidden flex-1 sm:block" />
+              <Button
+                className="flex-1 sm:flex-none"
+                icon="photo_camera"
+                loading={sharing}
+                onClick={async () => {
+                  setSharing(true)
+                  await shareMasterPhoto(shareAsk.id)
+                  onSaved(shareAsk, !product)
+                }}
+              >
+                Sí, compartirla
+              </Button>
+            </>
+          }
+        >
+          <div className="flex gap-4">
+            {f.photo && <img src={f.photo} alt="" className="size-20 shrink-0 rounded-xl border border-line object-contain" />}
+            <p className="text-sm text-muted">
+              La base de productos de Ecomerxio todavía no tiene foto de <b className="text-ink">{shareAsk.name}</b>. Si la compartes, otras tiendas la
+              verán al crear este producto. Solo se comparte la foto (reducida), nunca tus precios ni los datos de tu negocio.
+            </p>
+          </div>
+        </Modal>
+      )}
     </Modal>
   )
 }
@@ -607,4 +655,22 @@ function ProductSuppliers({ productId }: { productId: number }) {
       )}
     </section>
   )
+}
+
+/** Códigos por los que ya se preguntó si compartir la foto (en este equipo). */
+function photoAsked(code: string): boolean {
+  try {
+    return (JSON.parse(localStorage.getItem('tp_photo_share_asked') ?? '[]') as string[]).includes(code)
+  } catch {
+    return false
+  }
+}
+
+function markPhotoAsked(code: string) {
+  try {
+    const list = JSON.parse(localStorage.getItem('tp_photo_share_asked') ?? '[]') as string[]
+    localStorage.setItem('tp_photo_share_asked', JSON.stringify([...list.slice(-300), code]))
+  } catch {
+    /* sin almacenamiento: se puede volver a preguntar */
+  }
 }

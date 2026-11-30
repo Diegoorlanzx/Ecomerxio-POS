@@ -8,7 +8,8 @@ import { kvGet, kvSet } from './offline/idb'
 import { fold } from './search'
 
 export interface MasterItem {
-  id: number
+  /** null = sugerencia de Open Food Facts que aún no está en la base (se guarda al elegirla). */
+  id: number | null
   barcode?: string | null
   internalCode?: string | null
   /** REAL / PENDIENTE (falta escanear el código) / INTERNO (código corto de fruver, carnes, sueltos) */
@@ -21,7 +22,7 @@ export interface MasterItem {
   /** "Lácteos" o "Licores: Cervezas" */
   category?: string | null
   source?: string
-  /** EN_REVISION = lo aportó esta tienda y aún no está aprobado para todos. */
+  /** EN_REVISION = lo aportó esta tienda y aún no está aprobado para todos; OPEN_FOOD_FACTS = viene de la búsqueda en Open Food Facts. */
   status?: string
   inStoreProductId?: number | null
   inStoreName?: string | null
@@ -133,6 +134,15 @@ export async function resolveMasterCategory(path: string): Promise<{ id: number;
  */
 export function reportMasterCreated(productId: number, masterId?: number | null, relation?: 'MISMO' | 'OTRA' | null) {
   void http('/master-catalog/created', { body: { productId, masterId: masterId ?? undefined, relation: relation ?? undefined } }).catch(() => {})
+}
+
+/** Fase 6: la tienda acepta compartir la foto de su producto con la base (solo si la base no tiene foto de ese código). */
+export async function shareMasterPhoto(productId: number): Promise<boolean> {
+  try {
+    return (await http<{ shared: boolean }>('/master-catalog/photo-share', { body: { productId } })).shared
+  } catch {
+    return false
+  }
 }
 
 /** Foto sugerida (Open Food Facts) como data URL, o null. */

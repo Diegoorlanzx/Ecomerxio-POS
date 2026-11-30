@@ -13,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -36,7 +37,11 @@ public class MasterPhotoService {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
-    public MasterPhotoService(JdbcTemplate jdbc, ObjectMapper json, @Value("${app.master-catalog.photos-enabled:true}") boolean enabled) {
+    private final String storagePublicBase;
+
+    public MasterPhotoService(JdbcTemplate jdbc, ObjectMapper json, @Value("${app.master-catalog.photos-enabled:true}") boolean enabled,
+                              @Value("${app.storage.public-base-url:}") String storagePublicBase) {
+        this.storagePublicBase = storagePublicBase == null ? "" : storagePublicBase;
         this.jdbc = jdbc;
         this.json = json;
         this.enabled = enabled;
@@ -45,8 +50,77 @@ public class MasterPhotoService {
     public record Photo(String dataUrl, String credit) {
     }
 
+    public record ShareResult(boolean shared, String reason) {
+    }
+
+    /**
+     * Fase 6 de PLAN_FUENTES_CATALOGO: la tienda acepta compartir la foto de su producto con la base, para un código que la
+     * base tiene SIN foto. Se reduce a 400 px (JPEG) y se guarda sin datos de la tienda (tenant_id solo para el tope diario).
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public ShareResult share(Long tenantId, Long productId) {
+        List<Map<String, Object>> p = jdbc.queryForList("SELECT p.photo, pr.barcode FROM products p "
+                + "LEFT JOIN product_presentations pr ON pr.product_id = p.id AND pr.is_base AND pr.active "
+                + "WHERE p.id = ? AND p.tenant_id = ?", productId, tenantId);
+        if (p.isEmpty()) return new ShareResult(false, "el producto no existe");
+        String photo = (String) p.get(0).get("photo");
+        String barcode = (String) p.get(0).get("barcode");
+        if (photo == null || photo.isBlank()) return new ShareResult(false, "el producto no tiene foto");
+        if (!MasterText.validGtin(barcode)) return new ShareResult(false, "el producto no tiene un código de barras válido");
+        List<String> cur = jdbc.queryForList("SELECT coalesce(photo_url, '') FROM master_products WHERE barcode = ? AND status = 'ACTIVO'",
+                String.class, barcode);
+        if (cur.isEmpty()) return new ShareResult(false, "el código no está en la base");
+        if (!cur.get(0).isEmpty() && !"-".equals(cur.get(0))) return new ShareResult(false, "la base ya tiene foto de este producto");
+        Integer has = jdbc.queryForObject("SELECT count(*) FROM master_photos WHERE barcode = ? AND status = 'ACTIVO'", Integer.class, barcode);
+        if (has != null && has > 0) return new ShareResult(false, "la base ya tiene foto de este producto");
+        Integer today = jdbc.queryForObject("SELECT count(*) FROM master_photos WHERE tenant_id = ? AND created_at > now() - interval '1 day'",
+                Integer.class, tenantId);
+        if (today != null && today >= 50) return new ShareResult(false, "tope diario de fotos compartidas");
+        String data = shrink(photo);
+        if (data == null) return new ShareResult(false, "no se pudo leer la foto");
+        jdbc.update("INSERT INTO master_photos (barcode, tenant_id, data) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", barcode, tenantId, data);
+        return new ShareResult(true, null);
+    }
+
+    /** Foto (data URL o enlace del almacenamiento propio) → JPEG de máx. 400 px como data URL. */
+    String shrink(String photo) {
+        try {
+            byte[] bytes;
+            if (photo.startsWith("data:image/")) {
+                bytes = Base64.getDecoder().decode(photo.substring(photo.indexOf(',') + 1));
+            } else if (photo.startsWith("https://") && !storagePublicBase.isBlank() && photo.startsWith(storagePublicBase)) {
+                HttpResponse<byte[]> r = http.send(HttpRequest.newBuilder(URI.create(photo)).timeout(Duration.ofSeconds(8)).GET().build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                if (r.statusCode() != 200 || r.body().length > 3_000_000) return null;
+                bytes = r.body();
+            } else {
+                return null;
+            }
+            java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+            if (img == null) return null;
+            double k = Math.min(1.0, 400.0 / Math.max(img.getWidth(), img.getHeight()));
+            int w = Math.max(1, (int) Math.round(img.getWidth() * k)), h = Math.max(1, (int) Math.round(img.getHeight() * k));
+            java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.awt.Graphics2D g = out.createGraphics();
+            g.setColor(java.awt.Color.WHITE);
+            g.fillRect(0, 0, w, h);
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(img, 0, 0, w, h, null);
+            g.dispose();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(out, "jpg", bo);
+            return "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(bo.toByteArray());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public Optional<Photo> photo(String barcode) {
-        if (!enabled || !MasterText.isBarcode(barcode)) return Optional.empty();
+        if (!MasterText.isBarcode(barcode)) return Optional.empty();
+        // Fase 6: foto que compartió una tienda (no depende de Open Food Facts).
+        List<String> shared = jdbc.queryForList("SELECT data FROM master_photos WHERE barcode = ? AND status = 'ACTIVO'", String.class, barcode);
+        if (!shared.isEmpty()) return Optional.of(new Photo(shared.get(0), "Foto compartida por una tienda de Ecomerxio (CC BY-SA)"));
+        if (!enabled) return Optional.empty();
         List<String[]> rows = jdbc.query("SELECT source, photo_url FROM master_products WHERE barcode = ? AND status = 'ACTIVO'",
                 (rs, i) -> new String[]{rs.getString(1), rs.getString(2)}, barcode);
         if (rows.isEmpty()) return Optional.empty();
