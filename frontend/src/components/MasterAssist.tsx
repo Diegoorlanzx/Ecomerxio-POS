@@ -156,6 +156,7 @@ export function MasterNameField({
               <div className="flex flex-wrap gap-x-2 text-[11px] text-muted">
                 {i.category && <span>{categoryLabel(i.category)}</span>}
                 {codeTypeLabel(i) && <span>· {codeTypeLabel(i)}</span>}
+                {i.barcode?.startsWith('770') && <span className="font-semibold text-success-ink">· Hecho en Colombia</span>}
                 {i.barcode && <span className="num">· {i.barcode}</span>}
               </div>
             </li>

@@ -71,7 +71,8 @@ public class MasterContributionService {
                     + "FROM master_products WHERE id = ? AND " + MasterCatalogService.VISIBLE.replace("m.", ""), r.masterId(), t);
             if (!m.isEmpty()) {
                 master = m.get(0);
-                jdbc.update("UPDATE master_products SET uses = uses + 1 WHERE id = ?", r.masterId());
+                // Una tienda colombiana lo creó: se vende en Colombia.
+                jdbc.update("UPDATE master_products SET uses = uses + 1, in_colombia = true WHERE id = ?", r.masterId());
             }
         }
         if (!shares(t)) return new CreatedResult(event, null);

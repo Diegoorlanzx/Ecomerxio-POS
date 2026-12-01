@@ -133,7 +133,9 @@ public class MasterCatalogService {
             }
         }
         String e = MasterText.like(term);
-        sql.append(" ORDER BY CASE WHEN m.name_search LIKE ? THEN 0 WHEN m.name_search LIKE ? THEN 1 ELSE 2 END, m.uses DESC, ")
+        // Primero lo que se vende en Colombia; luego lo que empieza con lo escrito; a igualdad, lo hecho en Colombia (770) y lo más usado.
+        sql.append(" ORDER BY CASE WHEN m.in_colombia THEN 0 ELSE 1 END, CASE WHEN m.name_search LIKE ? THEN 0 WHEN m.name_search LIKE ? THEN 1 ELSE 2 END, ")
+                .append("CASE WHEN m.barcode LIKE '770%' THEN 0 ELSE 1 END, m.uses DESC, ")
                 .append("CASE m.code_type WHEN 'REAL' THEN 0 WHEN 'INTERNO' THEN 1 ELSE 2 END, length(m.display_name), m.id LIMIT ?");
         args.add(e + "%");
         args.add("% " + e + "%");

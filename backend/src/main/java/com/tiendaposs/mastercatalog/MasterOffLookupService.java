@@ -104,17 +104,31 @@ public class MasterOffLookupService {
             // en vez de duplicarlo.
             int n = jdbc.update("""
                     INSERT INTO master_products (barcode, code_type, name, display_name, name_search, brand, quantity, unit, category, source,
-                                                 status, photo_url, dataset_key, live_lookup, origin)
-                    VALUES (?, 'REAL', ?, ?, ?, ?, ?, 'UNIDAD', ?, ?, 'ACTIVO', ?, ?, ?, ?)
+                                                 status, photo_url, dataset_key, live_lookup, origin, in_colombia)
+                    VALUES (?, 'REAL', ?, ?, ?, ?, ?, 'UNIDAD', ?, ?, 'ACTIVO', ?, ?, ?, ?, ?)
                     ON CONFLICT DO NOTHING""",
                     barcode, cut(name, 200), cut(display, 200), cut(MasterText.fold(display), 400), cut(brand, 100), cut(quantity, 60),
-                    cut(category, 80), source, photo.isBlank() ? null : cut(photo, 400), "B:" + barcode, !"OFF_SYNC".equals(origin), origin);
+                    cut(category, 80), source, photo.isBlank() ? null : cut(photo, 400), "B:" + barcode, !"OFF_SYNC".equals(origin), origin,
+                    inColombia(product, barcode, origin));
             return n > 0 || exists(barcode);
         } catch (Exception e) {
             // Otra tienda lo guardó al mismo tiempo (índice único): igual quedó en la base.
             log.debug("No se guardó {} desde Open Food Facts: {}", barcode, e.toString());
             return exists(barcode);
         }
+    }
+
+    /**
+     * ¿Se vende en Colombia? Sí si Open Food Facts lo marca vendido en Colombia, si el código es 770 (GS1 Colombia) o si llegó en
+     * la actualización semanal (que solo trae Colombia y productos 770). Si una tienda lo crea después, pasa a sí.
+     */
+    static boolean inColombia(JsonNode product, String barcode, String origin) {
+        if ("OFF_SYNC".equals(origin) || barcode.startsWith("770")) return true;
+        for (String f : new String[]{"countries_tags", "countries"}) {
+            for (JsonNode c : product.path(f)) if (c.asText("").toLowerCase(Locale.ROOT).contains("colombia")) return true;
+            if (product.path(f).isTextual() && product.path(f).asText("").toLowerCase(Locale.ROOT).contains("colombia")) return true;
+        }
+        return false;
     }
 
     /** "xx:la-soberana" → "La Soberana" (las marcas de la búsqueda vienen como etiquetas). */

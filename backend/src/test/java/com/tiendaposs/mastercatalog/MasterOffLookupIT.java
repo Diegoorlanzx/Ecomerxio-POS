@@ -169,4 +169,24 @@ class MasterOffLookupIT extends AbstractIntegrationTest {
         jobs.run("OFF_UPLOAD", true);
         verify(client, times(1)).write(anyString(), anyString(), org.mockito.ArgumentMatchers.argThat(m -> c.equals(m.get("code"))));
     }
+
+    @Test
+    void primeroLoQueSeVendeEnColombia() throws Exception {
+        String fr = MasterText.withCheckDigit("30176" + String.format("%07d", java.util.concurrent.ThreadLocalRandom.current().nextLong(1_000_000L, 9_999_999L)));
+        String co = code();
+        when(client.product(eq("world.openfoodfacts.org"), eq(fr))).thenReturn(Optional.of(product(
+                "{\"product_name\":\"Qwzx crema untable avellanas\",\"countries_tags\":[\"en:france\"]}")));
+        when(client.product(eq("world.openfoodfacts.org"), eq(co))).thenReturn(Optional.of(product(
+                "{\"product_name\":\"Qwzx crema untable avellanas criolla\",\"countries_tags\":[\"en:colombia\"]}")));
+        String t = newStore().ownerToken();
+        api.get("/api/master-catalog/code/" + fr, t).expect(200);
+        api.get("/api/master-catalog/code/" + co, t).expect(200);
+        assertThat(jdbc.queryForObject("SELECT in_colombia FROM master_products WHERE barcode = ?", Boolean.class, fr)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT in_colombia FROM master_products WHERE barcode = ?", Boolean.class, co)).isTrue();
+        // Aunque el francés empieza igual y es más corto, sale primero el que se vende en Colombia.
+        JsonNode r = body(mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/master-catalog/search")
+                .param("q", "qwzx crema").header("Authorization", bearer(t))));
+        assertThat(r.get(0).get("barcode").asText()).isEqualTo(co);
+        assertThat(r.get(1).get("barcode").asText()).isEqualTo(fr);
+    }
 }

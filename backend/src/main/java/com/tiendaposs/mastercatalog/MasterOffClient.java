@@ -20,7 +20,7 @@ import java.util.Optional;
 public class MasterOffClient {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MasterOffClient.class);
-    static final String FIELDS = "product_name_es,product_name,generic_name_es,brands,quantity,categories_tags,image_front_url,image_front_small_url";
+    static final String FIELDS = "product_name_es,product_name,generic_name_es,brands,quantity,categories_tags,image_front_url,image_front_small_url,countries_tags";
 
     private final ObjectMapper json;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3))
