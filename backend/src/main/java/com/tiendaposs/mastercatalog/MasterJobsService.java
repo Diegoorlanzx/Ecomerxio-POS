@@ -28,18 +28,19 @@ public class MasterJobsService {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(MasterJobsService.class);
     static final int SYNC_PAGE = 100, SYNC_MAX_PAGES = 20, UPLOAD_MAX = 50;
-    static final Set<String> JOBS = Set.of("BACKFILL", "OFF_SYNC", "OFF_UPLOAD");
+    static final Set<String> JOBS = Set.of("BACKFILL", "OFF_SYNC", "OFF_UPLOAD", "LOSPRECIOS_SYNC");
 
     private final JdbcTemplate jdbc;
     private final MasterContributionService contributions;
     private final MasterOffLookupService off;
     private final MasterOffClient client;
+    private final LosPreciosService losPrecios;
     private final boolean scheduler;
     private final String offUser, offPassword;
     private final long pauseMs;
     private final Map<String, AtomicBoolean> running = new HashMap<>();
 
-    public MasterJobsService(JdbcTemplate jdbc, MasterContributionService contributions, MasterOffLookupService off, MasterOffClient client,
+    public MasterJobsService(JdbcTemplate jdbc, MasterContributionService contributions, MasterOffLookupService off, MasterOffClient client, LosPreciosService losPrecios,
                              @Value("${app.scheduler.enabled:true}") boolean scheduler,
                              @Value("${app.master-catalog.off-user:}") String offUser, @Value("${app.master-catalog.off-password:}") String offPassword,
                              @Value("${app.master-catalog.off-search-pause-ms:7000}") long pauseMs) {
@@ -47,6 +48,7 @@ public class MasterJobsService {
         this.contributions = contributions;
         this.off = off;
         this.client = client;
+        this.losPrecios = losPrecios;
         this.scheduler = scheduler;
         this.offUser = offUser == null ? "" : offUser.trim();
         this.offPassword = offPassword == null ? "" : offPassword;
@@ -70,6 +72,11 @@ public class MasterJobsService {
         if (scheduler) run("OFF_SYNC", false);
     }
 
+    @Scheduled(cron = "0 0 3 * * SUN", zone = "America/Bogota")
+    public void weeklyLosPrecios() {
+        if (scheduler) run("LOSPRECIOS_SYNC", false);
+    }
+
     @Scheduled(cron = "0 0 5 * * SUN", zone = "America/Bogota")
     public void weeklyUpload() {
         if (scheduler) run("OFF_UPLOAD", false);
@@ -86,6 +93,7 @@ public class MasterJobsService {
             note = switch (job) {
                 case "BACKFILL" -> backfill();
                 case "OFF_SYNC" -> sync();
+                case "LOSPRECIOS_SYNC" -> losPrecios.sync();
                 default -> upload();
             };
         } catch (Exception e) {
@@ -103,6 +111,7 @@ public class MasterJobsService {
         for (Map<String, Object> r : rows) {
             r.put("running", running.get((String) r.get("name")).get());
             if ("OFF_UPLOAD".equals(r.get("name"))) r.put("configured", uploadConfigured());
+            if ("LOSPRECIOS_SYNC".equals(r.get("name"))) r.put("configured", losPrecios.configured());
         }
         return rows;
     }

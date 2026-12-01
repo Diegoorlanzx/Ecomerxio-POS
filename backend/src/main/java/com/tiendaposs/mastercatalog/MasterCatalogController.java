@@ -20,9 +20,12 @@ public class MasterCatalogController {
     private final MasterPhotoService photos;
     private final MasterOffLookupService off;
     private final MasterOffSearchService offSearch;
+    private final LosPreciosService losPrecios;
 
     public MasterCatalogController(MasterCatalogService master, MasterContributionService contributions, MasterPacksService packs,
-                                   MasterPhotoService photos, MasterOffLookupService off, MasterOffSearchService offSearch) {
+                                   MasterPhotoService photos, MasterOffLookupService off, MasterOffSearchService offSearch,
+                                   LosPreciosService losPrecios) {
+        this.losPrecios = losPrecios;
         this.off = off;
         this.offSearch = offSearch;
         this.master = master;
@@ -42,7 +45,7 @@ public class MasterCatalogController {
         boolean scan = MasterText.isBarcode(code);
         if (found.isPresent()) {
             if (scan) master.recordScan("found_base");
-        } else if (off.lookupAndSave(code.trim())) {
+        } else if (off.lookupAndSave(code.trim()) || losPrecios.lookupAndSave(code.trim())) {
             found = master.byCode(code, false);
             if (scan && found.isPresent()) master.recordScan("found_off");
         }

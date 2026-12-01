@@ -210,3 +210,13 @@ espíritu de la licencia ODbL).
 
 **Lo que depende del usuario:** crear la cuenta gratuita de Ecomerxio en Open Food Facts y poner `OFF_USER` / `OFF_PASSWORD` en Render
 (servicio del POS); enviar los correos de la Fase 7; cargar las listas que lleguen.
+
+## Los Precios (losprecios.co) — 30 nov 2026, V52
+
+Datos abiertos colombianos (licencia de la API: uso libre, también comercial; las imágenes NO). Se consulta:
+- **Al escanear**, después de Open Food Facts, si el código no está (`LosPreciosService.lookupAndSave`, 14 días sin repetir).
+- **Cada domingo 3:00**, la tarea LOSPRECIOS_SYNC recorre los catálogos de sus tiendas (D1, Ara, Carulla…) y agrega los ítems con código que falten.
+
+**Solo nombre, marca, tamaño y código.** Los precios que trae la API **no se guardan ni se muestran** (decisión del usuario: no usar precios de
+referencia). Máximo 1 consulta por segundo (lo respeta `LosPreciosClient`). Necesita la clave gratuita que da el autor por el formulario de
+contacto de losprecios.co → variable `LOSPRECIOS_API_KEY` del POS en Render. Sin clave no hace nada.

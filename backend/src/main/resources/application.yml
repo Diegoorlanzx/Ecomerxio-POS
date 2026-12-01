@@ -114,6 +114,8 @@ app:
     # Cuenta gratuita de Ecomerxio en Open Food Facts para devolverle los productos aprobados (vacía = no se sube nada).
     off-user: ${OFF_USER:}
     off-password: ${OFF_PASSWORD:}
+    # Clave gratuita de la API de datos abiertos de Los Precios (losprecios.co). Vacía = no se consulta.
+    losprecios-key: ${LOSPRECIOS_API_KEY:}
   # Escudo de la API (web/RequestGuardFilter): peticiones por IP y minuto, y tamaño máximo del cuerpo.
   guard:
     per-minute: ${GUARD_PER_MINUTE:600}

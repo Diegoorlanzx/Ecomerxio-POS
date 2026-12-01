@@ -23,9 +23,12 @@ public class MasterCatalogPublicController {
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final RateLimiter limiter;
     private final MasterOffLookupService off;
+    private final LosPreciosService losPrecios;
 
     public MasterCatalogPublicController(MasterCatalogAdminService admin, MasterCatalogService master,
-                                         org.springframework.jdbc.core.JdbcTemplate jdbc, RateLimiter limiter, MasterOffLookupService off) {
+                                         org.springframework.jdbc.core.JdbcTemplate jdbc, RateLimiter limiter, MasterOffLookupService off,
+                                         LosPreciosService losPrecios) {
+        this.losPrecios = losPrecios;
         this.off = off;
         this.admin = admin;
         this.master = master;
@@ -57,7 +60,7 @@ public class MasterCatalogPublicController {
         String sql = "SELECT " + MasterCatalogService.COLS + " FROM master_products m WHERE m.barcode = ? AND m.status = 'ACTIVO'";
         List<MasterItem> r = jdbc.query(sql, MasterCatalogService.ROW, code.trim());
         // Si no está, se pregunta en vivo a Open Food Facts (y queda guardado para todos).
-        if (r.isEmpty() && off.lookupAndSave(code.trim())) r = jdbc.query(sql, MasterCatalogService.ROW, code.trim());
+        if (r.isEmpty() && (off.lookupAndSave(code.trim()) || losPrecios.lookupAndSave(code.trim()))) r = jdbc.query(sql, MasterCatalogService.ROW, code.trim());
         if (r.isEmpty()) throw ApiException.notFound("No está en el catálogo");
         return wrap(PublicItem.of(r.get(0)));
     }
