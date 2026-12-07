@@ -1498,6 +1498,7 @@ export default function PosPage() {
           defaultTax={{ name: data.settings.defaultTaxName, rate: Number(data.settings.defaultTaxRate) }}
           initialBarcode={quick.barcode}
           initialName={quick.name}
+          suggestions={data.settings.catalogSuggestions !== false}
           submitLabel="Crear y agregar a la venta"
           onClose={() => setQuick(null)}
           onCreated={(p) => {

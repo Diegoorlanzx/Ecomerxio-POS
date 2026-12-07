@@ -71,6 +71,8 @@ public class StoreSettings {
     public boolean productPhotos = true;
     /** Los productos nuevos de la tienda (sin precios) ayudan al catálogo maestro compartido (V49). */
     public boolean shareCatalog = true;
+    /** Al registrar un producto, el catálogo maestro sugiere nombre, código y marca (V54). Apagado = todo a mano. */
+    public boolean catalogSuggestions = true;
     public String modules = "LOTES,CUENTAS_ABIERTAS,COMPRAS";
     public String scalePrefixes = "20,21,22,23,24,25,26,27,28,29";
     public String scaleMode = "PESO";

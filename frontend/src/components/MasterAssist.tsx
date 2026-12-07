@@ -29,6 +29,7 @@ export function MasterNameField({
   onEnter,
   inputProps,
   hint,
+  searchOff = false,
 }: {
   label: string
   value: string
@@ -41,6 +42,8 @@ export function MasterNameField({
   onEnter?: () => void
   inputProps?: InputHTMLAttributes<HTMLInputElement> & Record<string, unknown>
   hint?: ReactNode
+  /** La tienda apagó las sugerencias del catálogo (Tipo de negocio): es un campo de texto normal. */
+  searchOff?: boolean
 }) {
   const id = useId()
   const [items, setItems] = useState<MasterItem[]>([])
@@ -52,7 +55,7 @@ export function MasterNameField({
   const seq = useRef(0)
 
   useEffect(() => {
-    if (!typed.current) return
+    if (!typed.current || searchOff) return
     const q = value.trim()
     if (q.length < 2) {
       setItems([])
@@ -70,7 +73,7 @@ export function MasterNameField({
       setLoading(false)
     }, 220)
     return () => clearTimeout(t)
-  }, [value])
+  }, [value, searchOff])
 
   function pick(i: MasterItem) {
     typed.current = false
@@ -123,7 +126,7 @@ export function MasterNameField({
             error ? 'border-danger' : 'border-line'
           }`}
         />
-        <Icon name={loading ? 'progress_activity' : 'search'} className={`pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[18px] text-slate-400 ${loading ? 'animate-spin' : ''}`} />
+        {!searchOff && <Icon name={loading ? 'progress_activity' : 'search'} className={`pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[18px] text-slate-400 ${loading ? 'animate-spin' : ''}`} />}
       </div>
       {error ? <p className="mt-1 text-xs font-medium text-danger-ink">{error}</p> : hint ? <div className="mt-1 text-xs text-muted">{hint}</div> : null}
       {open && (

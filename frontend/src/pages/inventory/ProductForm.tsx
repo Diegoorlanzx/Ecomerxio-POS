@@ -26,6 +26,7 @@ export default function ProductForm({
   onClose,
   onSaved,
   onOpenExisting,
+  suggestions = true,
 }: {
   product: ProductDto | null
   categories: Category[]
@@ -34,6 +35,8 @@ export default function ProductForm({
   onSaved: (p: ProductDto, created: boolean) => void
   /** Nuevo producto: eligió en el catálogo uno que la tienda ya tiene → abrirlo en vez de repetirlo. */
   onOpenExisting?: (id: number) => void
+  /** Sugerencias del catálogo (Tipo de negocio). Apagadas = se llena todo a mano. */
+  suggestions?: boolean
 }) {
   const { can, has } = useAuth()
   const seeCosts = can('COSTOS_VER')
@@ -94,7 +97,7 @@ export default function ProductForm({
   // Catálogo maestro (solo al crear): el código o el nombre llenan nombre, marca, unidad, categoría y foto.
   const isNew = !product
   const assist = useMasterAssist({
-    enabled: isNew,
+    enabled: isNew && suggestions,
     onFill: (m) => {
       setF((x) => ({ ...x, name: m.name, brand: m.brand ?? x.brand, unit: m.unit, categoryId: m.categoryId ?? x.categoryId }))
       if (m.barcode) setRows((rs) => rs.map((r) => (r.isBase && !r.barcode ? { ...r, barcode: m.barcode } : r)))
@@ -252,9 +255,10 @@ export default function ProductForm({
                 value={f.name}
                 onChange={(v) => setF((x) => ({ ...x, name: v }))}
                 onPick={(i) => void assist.pickSuggestion(i, base?.barcode ?? '')}
+                searchOff={!suggestions}
                 error={fields.name}
                 autoFocus
-                hint="Escribe y elige de la base de Ecomerxio, o déjalo como lo escribiste. Incluye el tamaño: 330 ml, 1 kg…"
+                hint={suggestions ? 'Escribe y elige de la base de Ecomerxio, o déjalo como lo escribiste. Incluye el tamaño: 330 ml, 1 kg…' : 'Incluye el tamaño: 330 ml, 1 kg…'}
                 placeholder="Ej: Cerveza Águila Light 330ml lata"
               />
             ) : (

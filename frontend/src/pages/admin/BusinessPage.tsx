@@ -16,6 +16,7 @@ export default function BusinessPage() {
   const [scale, setScale] = useState({ prefixes: '', mode: 'PESO' as 'PESO' | 'PRECIO', plu: 5 })
   const [photos, setPhotos] = useState(true)
   const [share, setShare] = useState(true)
+  const [suggest, setSuggest] = useState(true)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -28,6 +29,7 @@ export default function BusinessPage() {
         setScale({ prefixes: d.scalePrefixes, mode: d.scaleMode, plu: d.scalePluDigits })
         setPhotos(d.productPhotos !== false)
         setShare(d.shareCatalog !== false)
+        setSuggest(d.catalogSuggestions !== false)
       })
       .catch((e) => setError(e.message))
   }, [])
@@ -50,7 +52,7 @@ export default function BusinessPage() {
     try {
       const d = await api<ModulesDto>('/settings/pos/modules', {
         method: 'PUT',
-        body: { businessType: type, modules: [...enabled], scalePrefixes: scale.prefixes, scaleMode: scale.mode, scalePluDigits: scale.plu, productPhotos: photos, shareCatalog: share },
+        body: { businessType: type, modules: [...enabled], scalePrefixes: scale.prefixes, scaleMode: scale.mode, scalePluDigits: scale.plu, productPhotos: photos, shareCatalog: share, catalogSuggestions: suggest },
       })
       setData(d)
       setEnabled(new Set(d.enabled))
@@ -146,6 +148,14 @@ export default function BusinessPage() {
         <SectionLabel>Catálogo compartido de productos</SectionLabel>
         <Card className="px-4">
           <div className={canEdit ? '' : 'pointer-events-none opacity-70'}>
+            <Toggle
+              checked={suggest}
+              onChange={setSuggest}
+              label="Sugerir productos de la base al registrarlos"
+              hint="Al escribir el nombre o escanear el código de un producto nuevo, la base de Ecomerxio sugiere nombre, código de barras, marca y foto. Apágalo si prefieres llenar todo a mano."
+            />
+          </div>
+          <div className={`border-t border-line ${canEdit ? '' : 'pointer-events-none opacity-70'}`}>
             <Toggle
               checked={share}
               onChange={setShare}

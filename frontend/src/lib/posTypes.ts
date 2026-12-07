@@ -171,6 +171,8 @@ export interface ModulesDto {
   productPhotos: boolean
   /** Los productos nuevos (sin precios) ayudan al catálogo compartido de Ecomerxio. */
   shareCatalog?: boolean
+  /** Al registrar un producto, el catálogo sugiere nombre, código y marca. Apagado = todo a mano. */
+  catalogSuggestions?: boolean
 }
 
 export interface Page<T> {
@@ -251,6 +253,8 @@ export interface StoreSettings {
   tenantId: number
   /** Fotos en las tarjetas del POS (Tipo de negocio y módulos). Las copias viejas sin el campo = con fotos. */
   productPhotos?: boolean
+  /** Sugerencias del catálogo al registrar productos (Tipo de negocio). Sin el campo = encendidas. */
+  catalogSuggestions?: boolean
   pricesIncludeTax: boolean
   maxDiscountPct: Num
   allowNegativeStock: boolean

@@ -438,6 +438,7 @@ export default function InventoryPage() {
         <QuickProductModal
           categories={categories}
           defaultTax={{ name: settings.defaultTaxName, rate: Number(settings.defaultTaxRate) }}
+          suggestions={settings.catalogSuggestions !== false}
           onClose={() => setQuick(false)}
           onCreated={(p) => {
             setQuick(false)
@@ -462,6 +463,7 @@ export default function InventoryPage() {
           product={editing === 'new' ? null : editing}
           categories={categories}
           defaultTax={{ name: settings.defaultTaxName, rate: settings.defaultTaxRate }}
+          suggestions={settings.catalogSuggestions !== false}
           onClose={() => setEditing(null)}
           onOpenExisting={async (id) => {
             setEditing(await api<ProductDto>(`/products/${id}`))

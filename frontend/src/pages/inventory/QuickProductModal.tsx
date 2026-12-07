@@ -26,6 +26,7 @@ export function QuickProductModal({
   onCreated,
   onMore,
   onExisting,
+  suggestions = true,
 }: {
   categories: Category[]
   defaultTax: { name: string; rate: number }
@@ -38,6 +39,8 @@ export function QuickProductModal({
   onMore?: (p: ProductDto) => void
   /** Eligió un producto que ya está en la tienda (para no repetirlo). Sin esto se usa onCreated. */
   onExisting?: (p: ProductDto) => void
+  /** Sugerencias del catálogo (Tipo de negocio). Apagadas = se llena todo a mano. */
+  suggestions?: boolean
 }) {
   const { can } = useAuth()
   const seeCosts = can('COSTOS_VER')
@@ -45,7 +48,7 @@ export function QuickProductModal({
   const [cats, setCats] = useState<Category[]>(categories)
   const focusPrice = () => setTimeout(() => document.querySelector<HTMLInputElement>('[data-quick-price]')?.focus(), 30)
   const assist = useMasterAssist({
-    enabled: true,
+    enabled: suggestions,
     onFill: (m) => setF((x) => ({ ...x, name: m.name, unit: m.unit, brand: m.brand ?? '', categoryId: m.categoryId ?? x.categoryId, barcode: x.barcode || m.barcode || '' })),
     onCategories: setCats,
   })
@@ -150,7 +153,9 @@ export function QuickProductModal({
       }
     >
       <div className="space-y-3">
-        <p className="text-sm text-muted">Escanea el código o escribe el nombre: si está en la base de Ecomerxio se llena solo y pones el precio.</p>
+        <p className="text-sm text-muted">{suggestions
+            ? 'Escanea el código o escribe el nombre: si está en la base de Ecomerxio se llena solo y pones el precio.'
+            : 'Escanea el código, escribe el nombre y pon el precio.'}</p>
         {error && <Banner>{error}</Banner>}
         {fields.conflict && <Banner tone="warning">Antes de guardar, {fields.conflict}.</Banner>}
         <ExistingProductNotice
@@ -188,9 +193,10 @@ export function QuickProductModal({
           value={f.name}
           onChange={(v) => setF({ ...f, name: v })}
           onPick={(i) => void assist.pickSuggestion(i, f.barcode).then(focusPrice)}
+          searchOff={!suggestions}
           onEnter={() => void save(false)}
           error={fields.name}
-          placeholder="Escribe y elige, ej: tapa azul, atún, arroz diana"
+          placeholder={suggestions ? 'Escribe y elige, ej: tapa azul, atún, arroz diana' : 'Ej: Arroz Diana 500 g'}
         />
         <MasterNotices
           assist={assist}

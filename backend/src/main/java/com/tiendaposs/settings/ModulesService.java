@@ -105,7 +105,8 @@ public class ModulesService {
     }
 
     public record ModulesDto(String businessType, List<String> enabled, List<ModuleInfo> modules, List<Profile> profiles,
-                             String scalePrefixes, String scaleMode, int scalePluDigits, boolean productPhotos, boolean shareCatalog) {
+                             String scalePrefixes, String scaleMode, int scalePluDigits, boolean productPhotos, boolean shareCatalog,
+                             boolean catalogSuggestions) {
     }
 
     public record ModulesRequest(
@@ -115,12 +116,14 @@ public class ModulesService {
             @Pattern(regexp = "PESO|PRECIO", message = "modo no válido") String scaleMode,
             @Min(value = 4, message = "mínimo 4") @Max(value = 6, message = "máximo 6") Integer scalePluDigits,
             Boolean productPhotos,
-            Boolean shareCatalog) {
+            Boolean shareCatalog,
+            Boolean catalogSuggestions) {
     }
 
     public ModulesDto get() {
         StoreSettings s = settings.current();
-        return new ModulesDto(s.businessType, s.moduleList(), MODULES, PROFILES, s.scalePrefixes, s.scaleMode, s.scalePluDigits, s.productPhotos, s.shareCatalog);
+        return new ModulesDto(s.businessType, s.moduleList(), MODULES, PROFILES, s.scalePrefixes, s.scaleMode, s.scalePluDigits, s.productPhotos, s.shareCatalog,
+                s.catalogSuggestions);
     }
 
     public static Profile profile(String code) {
@@ -152,6 +155,11 @@ public class ModulesService {
             s.shareCatalog = r.shareCatalog();
             audit.sensitive("CONFIG_MODULOS", "TENANT", s.tenantId, r.shareCatalog()
                     ? "Sus productos nuevos (sin precios) ayudan al catálogo compartido" : "Dejó de aportar productos al catálogo compartido");
+        }
+        if (r.catalogSuggestions() != null && r.catalogSuggestions() != s.catalogSuggestions) {
+            s.catalogSuggestions = r.catalogSuggestions();
+            audit.sensitive("CONFIG_MODULOS", "TENANT", s.tenantId, r.catalogSuggestions()
+                    ? "Activó las sugerencias del catálogo al registrar productos" : "Apagó las sugerencias del catálogo al registrar productos");
         }
         List<String> after = s.moduleList();
         // Encender el restaurante crea los roles de mesero y cocina (si la tienda no los tiene).
