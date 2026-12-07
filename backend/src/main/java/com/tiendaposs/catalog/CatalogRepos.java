@@ -77,6 +77,10 @@ public final class CatalogRepos {
 
         List<Product> findByTenantIdAndStatusOrderByNameAsc(Long tenantId, String status);
 
+        /** Solo las columnas de existencia (sin la foto ni lo demás): id, trackStock, stock, reserved, stockMin, stockMax. */
+        @Query("select p.id, p.trackStock, p.stock, p.reserved, p.stockMin, p.stockMax from Product p where p.tenantId = ?1 and p.status = 'ACTIVE'")
+        List<Object[]> stockRows(Long tenantId);
+
         List<Product> findByTenantIdOrderByNameAsc(Long tenantId);
 
         long countByCategoryId(Long categoryId);

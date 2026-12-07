@@ -602,6 +602,24 @@ public class CatalogService {
                 .toList();
     }
 
+    /**
+     * Existencias de la caja: lo que cambia al vender. Se pide después de cada venta en lugar de todo el catálogo, que
+     * trae nombres, precios y fotos (con las fotos dentro de la base, eso era casi todo el tráfico de salida).
+     */
+    @Transactional(readOnly = true)
+    public List<PosStock> posStock() {
+        Long t = TenantContext.require();
+        return products.stockRows(t).stream().map(r -> {
+            Product p = new Product();
+            p.trackStock = (Boolean) r[1];
+            p.stock = (BigDecimal) r[2];
+            p.stockMin = (BigDecimal) r[4];
+            p.stockMax = (BigDecimal) r[5];
+            BigDecimal reserved = r[3] == null ? BigDecimal.ZERO : (BigDecimal) r[3];
+            return new PosStock((Long) r[0], p.stock.subtract(reserved), p.stockStatus());
+        }).toList();
+    }
+
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
 
     static Map<String, String> readValues(String json) {

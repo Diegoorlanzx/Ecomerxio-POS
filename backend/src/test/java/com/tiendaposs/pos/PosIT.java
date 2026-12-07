@@ -258,6 +258,13 @@ class PosIT extends AbstractIntegrationTest {
         assertThat(s.get("changeAmount").decimalValue()).isEqualByComparingTo("15000");
         assertThat(s.get("costTotal").decimalValue()).isEqualByComparingTo(new BigDecimal(26 * 2400));
         assertThat(stock(p.get("id").asLong())).isEqualByComparingTo("22");
+        // Lo que la caja pide después de vender (en vez del catálogo completo con fotos): solo la existencia.
+        JsonNode posStock = api.get("/api/pos/stock", owner).expect(200).json();
+        JsonNode mine = null;
+        for (JsonNode n : posStock) if (n.get("id").asLong() == p.get("id").asLong()) mine = n;
+        assertThat(mine).isNotNull();
+        assertThat(mine.get("stock").decimalValue()).isEqualByComparingTo("22");
+        assertThat(mine.has("name")).isFalse();
         JsonNode shift = api.get("/api/shifts/current", owner).expect(200).json();
         assertThat(shift.get("expectedCash").decimalValue()).isEqualByComparingTo("285000");
         assertThat(shift.get("salesCount").asInt()).isEqualTo(1);

@@ -192,6 +192,13 @@ export interface PosPresentation {
   isBase: boolean
 }
 
+/** Existencia de un producto: lo que la caja refresca después de vender (sin bajar el catálogo con sus fotos). */
+export interface PosStock {
+  id: number
+  stock: Num
+  stockStatus: StockStatus
+}
+
 export interface PosProduct {
   id: number
   sku: string

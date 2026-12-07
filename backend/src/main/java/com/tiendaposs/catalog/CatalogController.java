@@ -174,6 +174,12 @@ public class CatalogController {
         return catalog.posCatalog();
     }
 
+    @GetMapping("/pos/stock")
+    @PreAuthorize("hasAnyAuthority('POS_VENDER','PRODUCTOS_VER')")
+    public List<PosStock> posStock() {
+        return catalog.posStock();
+    }
+
     @PutMapping("/products/{id}/variants")
     @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
     public ProductDto variants(@PathVariable Long id, @Valid @RequestBody VariantsRequest r) {

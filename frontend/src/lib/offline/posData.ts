@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { http as api, ApiError } from '../http'
-import type { Category, PosProduct, Promotion, ShiftSummary, StoreSettings } from '../posTypes'
+import type { Category, PosProduct, PosStock, Promotion, ShiftSummary, StoreSettings } from '../posTypes'
 import { kvGet, kvSet, queueAll } from './idb'
 import { getLocalShift, saveLocalShift } from './localShift'
 
@@ -92,5 +92,46 @@ export function usePosData(tenantId: number | undefined, userId?: number) {
     [key],
   )
 
-  return { data, fromCache, error, reload: load, consumeLocal }
+  /**
+   * Después de vender: solo existencias, promociones y turno. El catálogo completo (nombres, precios, fotos) no cambia
+   * con una venta; bajarlo entero tras cada venta era casi todo el tráfico de la base. Si falla, se hace la carga completa.
+   */
+  const refreshStock = useCallback(async () => {
+    if (!tenantId) return
+    try {
+      const [stock, promotions, shift] = await Promise.all([
+        api<PosStock[]>('/pos/stock'),
+        api<Promotion[]>('/pos/promotions?onlyActive=true'),
+        api<ShiftSummary | undefined>('/shifts/current'),
+      ])
+      const waiting = (await queueAll<{ tenantId: number; status: string }>()).some((i) => i.tenantId === tenantId && i.status !== 'ERROR')
+      let current = shift ?? null
+      if (userId) {
+        if (waiting) current = (await getLocalShift(tenantId, userId)) ?? current
+        else await saveLocalShift(tenantId, userId, current)
+      }
+      const byId = new Map(stock.map((s) => [s.id, s]))
+      setData((d) => {
+        if (!d) return d
+        const next: PosData = {
+          ...d,
+          catalog: d.catalog.map((p) => {
+            const s = byId.get(p.id)
+            return s ? { ...p, stock: s.stock, stockStatus: s.stockStatus } : p
+          }),
+          promotions,
+          shift: current,
+          savedAt: new Date().toISOString(),
+        }
+        void kvSet(key, next)
+        return next
+      })
+      setFromCache(false)
+    } catch (e) {
+      // Sin internet se queda lo que hay (consumeLocal ya descontó lo vendido); otro error: carga completa.
+      if (!(e instanceof ApiError && e.status === 0)) await load()
+    }
+  }, [tenantId, userId, key, load])
+
+  return { data, fromCache, error, reload: load, refreshStock, consumeLocal }
 }

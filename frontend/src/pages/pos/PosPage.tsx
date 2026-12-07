@@ -83,7 +83,7 @@ export default function PosPage() {
   const toast = useToast()
   const online = useOnline()
   const approval = useApproval()
-  const { data, fromCache, error, reload, consumeLocal } = usePosData(me?.tenant.id, me?.id)
+  const { data, fromCache, error, reload, refreshStock, consumeLocal } = usePosData(me?.tenant.id, me?.id)
   const pending = usePendingSales(me?.tenant.id)
   const currency = me?.tenant.currency ?? 'COP'
   const scale = scaleFor(currency)
@@ -258,11 +258,11 @@ export default function PosPage() {
     syncPending(me.tenant.id).then((n) => {
       if (n > 0) {
         toast(`${n} ${n === 1 ? 'venta enviada' : 'ventas enviadas'} al servidor`)
-        reload()
+        refreshStock()
       }
     })
     loadAccounts()
-  }, [online, me, toast, reload, loadAccounts])
+  }, [online, me, toast, refreshStock, loadAccounts])
   // Reintento periódico: el equipo puede tener red y el servidor estar caído o reiniciándose.
   useEffect(() => {
     if (!me || pending.pending === 0) return
@@ -272,10 +272,10 @@ export default function PosPage() {
     return () => clearInterval(t)
   }, [me, pending.pending, toast])
   useEffect(() => {
-    const onSynced = () => reload()
+    const onSynced = () => refreshStock()
     window.addEventListener(SALES_SYNCED_EVENT, onSynced)
     return () => window.removeEventListener(SALES_SYNCED_EVENT, onSynced)
-  }, [reload])
+  }, [refreshStock])
 
   // Líneas visibles: el carrito local o las líneas de la cuenta abierta.
   const lines: CartLine[] = useMemo(() => {
@@ -623,7 +623,7 @@ export default function PosPage() {
         setMode({ kind: 'sale' })
         setView('accounts')
         loadAccounts()
-        reload()
+        refreshStock()
         await showReceipt(sale, false)
         return null
       }
@@ -774,7 +774,7 @@ export default function PosPage() {
         setCart([])
         setCheckout(false)
         setCartOpen(false)
-        reload()
+        refreshStock()
         await showReceipt(sale, false)
         return null
       } catch (e) {

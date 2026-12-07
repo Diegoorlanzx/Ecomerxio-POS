@@ -152,6 +152,10 @@ public final class CatalogDtos {
                              /** Gimnasio: membresía (exige elegir el socio al cobrar). */ Integer membershipDays) {
     }
 
+    /** Existencia de un producto para refrescar la caja después de vender, sin volver a bajar el catálogo (ni las fotos). */
+    public record PosStock(Long id, BigDecimal stock, String stockStatus) {
+    }
+
     public record PosPresentation(Long id, String name, BigDecimal factor, String barcode, BigDecimal price,
                                   BigDecimal minPrice, boolean isBase) {
     }
