@@ -83,10 +83,13 @@ export default function InventoryPage() {
     if (q.trim()) params.set('q', q.trim())
     if (categoryId) params.set('categoryId', String(categoryId))
     if (filter === 'DISCONTINUED') params.set('status', 'DISCONTINUED')
-    else {
+    else if (filter) {
       params.set('status', 'ACTIVE')
-      if (filter) params.set('stock', filter)
+      params.set('stock', filter)
+    } else if (!q.trim()) {
+      params.set('status', 'ACTIVE')
     }
+    // Buscando en "Todos" salen también los descontinuados: siguen ocupando su SKU y su código de barras.
     try {
       setData(await api<Page<ProductDto>>(`/products?${params}`))
     } catch (e) {

@@ -186,7 +186,7 @@ public class CatalogService {
                 sku = "P" + String.format("%05d", counters.next(t, "SKU"));
             } while (products.skuTaken(t, sku, null));
         } else if (products.skuTaken(t, sku, null)) {
-            throw ApiException.field("sku", "ya existe un producto con ese SKU");
+            throw skuTakenError(t, sku);
         }
         p.sku = sku;
         applyFields(p, r);
@@ -207,13 +207,25 @@ public class CatalogService {
         return get(p.id);
     }
 
+    /** Dice cuál producto tiene el SKU: si está descontinuado no sale en la búsqueda normal del inventario. */
+    private ApiException skuTakenError(Long t, String sku) {
+        String who = products.findBySku(t, sku).map(CatalogService::describeOther).orElse("otro producto");
+        return ApiException.field("sku", "ya existe un producto con ese SKU: " + who);
+    }
+
+    private static String describeOther(Product o) {
+        return "DISCONTINUED".equals(o.status)
+                ? o.name + " (está descontinuado: búscalo en el filtro Descontinuados y actívalo)"
+                : o.name;
+    }
+
     @Transactional
     public ProductDto update(Long id, ProductRequest r) {
         Long t = TenantContext.require();
         Product p = findProduct(id);
         String sku = blank(r.sku());
         if (sku != null && !sku.equalsIgnoreCase(p.sku)) {
-            if (products.skuTaken(t, sku, p.id)) throw ApiException.field("sku", "ya existe un producto con ese SKU");
+            if (products.skuTaken(t, sku, p.id)) throw skuTakenError(t, sku);
             p.sku = sku;
         }
         boolean wasTracking = p.trackStock;
@@ -393,7 +405,7 @@ public class CatalogService {
                         .filter(o -> !Objects.equals(o.id, pr.id()))
                         .filter(o -> !(o.productId.equals(p.id) && !requestedIds.contains(o.id)))
                         .ifPresent(o -> {
-                    String other = products.findById(o.productId).map(x -> x.name).orElse("otro producto");
+                    String other = products.findById(o.productId).map(CatalogService::describeOther).orElse("otro producto");
                     throw ApiException.field("presentations", "el código " + code + " ya lo usa " + other);
                 });
             }
