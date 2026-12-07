@@ -7,6 +7,7 @@ import { ApiError, http } from '../../lib/http'
 import { useAuth } from '../../lib/auth'
 import { money } from '../../lib/format'
 import { UNIT_LABELS, type Category, type ProductDto } from '../../lib/posTypes'
+import { EXISTING_KEYS, ExistingProductNotice } from './ExistingProductNotice'
 
 /**
  * Producto rápido: lo esencial para crear UN producto en segundos (nombre, precio, código, cuántos hay,
@@ -100,7 +101,9 @@ export function QuickProductModal({
           const fe = e.fields
           const mapped: Record<string, string> = {}
           for (const [k, v] of Object.entries(fe)) {
-            if (k === 'name') mapped.name = v
+            if (EXISTING_KEYS.includes(k)) mapped[k] = v
+            else if (fe.existingId && (k === 'sku' || k.includes('presentations') || k.includes('barcode'))) continue // lo dice el aviso de abajo
+            else if (k === 'name') mapped.name = v
             else if (k.includes('barcode')) mapped.barcode = v
             else if (k.includes('price')) mapped.price = v
             else if (k === 'categoryId') mapped.categoryId = v
@@ -150,6 +153,13 @@ export function QuickProductModal({
         <p className="text-sm text-muted">Escanea el código o escribe el nombre: si está en la base de Ecomerxio se llena solo y pones el precio.</p>
         {error && <Banner>{error}</Banner>}
         {fields.conflict && <Banner tone="warning">Antes de guardar, {fields.conflict}.</Banner>}
+        <ExistingProductNotice
+          fields={fields}
+          openLabel={onExisting ? 'Abrir ese producto' : 'Usar ese producto'}
+          reactivateLabel={onExisting ? 'Activar y editar' : 'Activar y usar'}
+          needsPrice={!onExisting}
+          onOpen={(p) => (onExisting ? onExisting(p) : onCreated(p))}
+        />
         <Field
           label="Código de barras"
           info="Escanéalo con el lector o la cámara. Si no tiene, déjalo vacío."

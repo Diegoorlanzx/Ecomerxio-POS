@@ -15,6 +15,7 @@ import com.tiendaposs.tenant.TenantContext;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -209,8 +210,23 @@ public class CatalogService {
 
     /** Dice cuál producto tiene el SKU: si está descontinuado no sale en la búsqueda normal del inventario. */
     private ApiException skuTakenError(Long t, String sku) {
-        String who = products.findBySku(t, sku).map(CatalogService::describeOther).orElse("otro producto");
-        return ApiException.field("sku", "ya existe un producto con ese SKU: " + who);
+        Product o = products.findBySku(t, sku).orElse(null);
+        return duplicateError("sku", "ya existe un producto con ese SKU: " + (o == null ? "otro producto" : describeOther(o)), o);
+    }
+
+    /**
+     * Error de campo repetido que además dice cuál producto lo tiene (existingId / existingStatus), para que el
+     * formulario ofrezca "Activar y editar" si está descontinuado. Las variantes no: se manejan desde su producto padre.
+     */
+    private static ApiException duplicateError(String field, String reason, Product o) {
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put(field, reason); // primero: hay pantallas que muestran el primer valor
+        if (o != null && o.parentId == null) {
+            d.put("existingId", String.valueOf(o.id));
+            d.put("existingStatus", o.status);
+            d.put("existingName", o.name);
+        }
+        return new ApiException(HttpStatus.BAD_REQUEST, "Revisa los datos", d);
     }
 
     private static String describeOther(Product o) {
@@ -405,8 +421,9 @@ public class CatalogService {
                         .filter(o -> !Objects.equals(o.id, pr.id()))
                         .filter(o -> !(o.productId.equals(p.id) && !requestedIds.contains(o.id)))
                         .ifPresent(o -> {
-                    String other = products.findById(o.productId).map(CatalogService::describeOther).orElse("otro producto");
-                    throw ApiException.field("presentations", "el código " + code + " ya lo usa " + other);
+                    Product other = products.findById(o.productId).orElse(null);
+                    throw duplicateError("presentations", "el código " + code + " ya lo usa "
+                            + (other == null ? "otro producto" : describeOther(other)), other);
                 });
             }
             if (pr.minPrice() != null && pr.minPrice().compareTo(pr.price()) > 0) {

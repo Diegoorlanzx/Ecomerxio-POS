@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Banner, Button, Field, Icon, Modal, SelectField, TextArea, Toggle } from '../../components/ui'
 import { HelpTip } from '../../components/guide'
 import { CategoryPicker } from '../../components/CategoryPicker'
+import { ExistingProductNotice } from './ExistingProductNotice'
 import { MasterNameField, MasterNotices, useMasterAssist } from '../../components/MasterAssist'
 import { ATTRIBUTION, fetchMasterPhoto, reportMasterCreated, shareMasterPhoto } from '../../lib/masterCatalog'
 import { api, ApiError } from '../../lib/api'
@@ -206,7 +207,7 @@ export default function ProductForm({
     } catch (e) {
       if (e instanceof ApiError) {
         setFields(e.fields)
-        setError(Object.keys(e.fields).length ? (e.fields.presentations ?? '') : e.message)
+        setError(Object.keys(e.fields).length ? (e.fields.existingId ? '' : (e.fields.presentations ?? '')) : e.message)
       }
     } finally {
       setSaving(false)
@@ -233,6 +234,7 @@ export default function ProductForm({
     >
       <div className="space-y-5">
         {error && <Banner>{error}</Banner>}
+        {isNew && onOpenExisting && <ExistingProductNotice fields={fields} onOpen={(p) => onOpenExisting(p.id)} />}
         <section className="flex gap-4">
           <button
             type="button"

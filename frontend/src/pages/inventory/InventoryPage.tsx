@@ -452,6 +452,7 @@ export default function InventoryPage() {
           onExisting={(p) => {
             setQuick(false)
             setEditing(p)
+            refresh()
           }}
         />
       )}
@@ -462,7 +463,10 @@ export default function InventoryPage() {
           categories={categories}
           defaultTax={{ name: settings.defaultTaxName, rate: settings.defaultTaxRate }}
           onClose={() => setEditing(null)}
-          onOpenExisting={async (id) => setEditing(await api<ProductDto>(`/products/${id}`))}
+          onOpenExisting={async (id) => {
+            setEditing(await api<ProductDto>(`/products/${id}`))
+            refresh() // pudo quedar activado desde el aviso de producto repetido
+          }}
           onSaved={(p, created) => {
             setEditing(null)
             toast(created ? `${p.name} creado` : 'Cambios guardados')
