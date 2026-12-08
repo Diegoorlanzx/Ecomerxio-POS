@@ -191,8 +191,80 @@ public class InsightsService {
 
     // ---------------- Inventario inteligente ----------------
 
+    /**
+     * Resultados recientes por tienda (y por lo que el usuario puede ver de costos/compras). Calcular el inventario
+     * inteligente lee todos los productos y las ventas del periodo: sin esto se repetía con cada refresco del tablero,
+     * de la campana y de la revisión de avisos, y era casi todo el tráfico de salida de la base.
+     */
+    private record Cached(long at, Object value) {
+    }
+
+    private final Map<String, Cached> cache = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Pantallas que el usuario abre a propósito (inventario inteligente, compras): siempre al día (y dejan la copia). */
+    static final Duration FRESH = Duration.ZERO;
+    /** Tablero, campana, alertas y revisión de avisos en segundo plano. */
+    static final Duration BACKGROUND = Duration.ofMinutes(15);
+
+    @SuppressWarnings("unchecked")
+    private <T> T cached(String kind, Duration maxAge, java.util.function.Supplier<T> compute) {
+        Long t = TenantContext.require();
+        var u = CurrentUser.get();
+        String key = kind + ":" + t + ":" + u.can(Permission.COSTOS_VER) + ":" + u.can(Permission.COMPRAS_VER);
+        long now = System.currentTimeMillis();
+        Cached c = cache.get(key);
+        if (c != null && now - c.at() <= maxAge.toMillis()) return (T) c.value();
+        T v = compute.get();
+        if (cache.size() > 2_000) cache.clear();
+        cache.put(key, new Cached(now, v));
+        return v;
+    }
+
+    /** Olvida lo calculado de una tienda (p. ej. tras recibir mercancía, para que compras lo vea al instante). */
+    public void evict(Long tenantId) {
+        String mid = ":" + tenantId + ":";
+        cache.keySet().removeIf(k -> k.contains(mid));
+    }
+
+    /** Solo las columnas que usa el cálculo (ver ProductRepository.insightRows): sin descripción, foto ni variantes. */
+    private List<Product> lightProducts(Long t) {
+        List<Product> out = new ArrayList<>();
+        for (Object[] r : products.insightRows(t)) {
+            Product p = new Product();
+            p.id = (Long) r[0];
+            p.name = (String) r[1];
+            p.sku = (String) r[2];
+            p.categoryId = (Long) r[3];
+            p.unit = r[4] == null ? "UNIDAD" : (String) r[4];
+            p.stock = nz(r[5]);
+            p.cost = nz(r[6]);
+            p.lastCost = nz(r[7]);
+            p.stockMin = nz(r[8]);
+            p.stockMax = nz(r[9]);
+            p.safetyStock = nz(r[10]);
+            p.trackStock = Boolean.TRUE.equals(r[11]);
+            p.createdAt = r[12] == null ? Instant.EPOCH : (Instant) r[12];
+            out.add(p);
+        }
+        return out;
+    }
+
+    private static BigDecimal nz(Object o) {
+        return o == null ? BigDecimal.ZERO : (BigDecimal) o;
+    }
+
+    /** Inventario inteligente al día: para las pantallas que el usuario abre y la revisión de avisos. */
     @Transactional(readOnly = true)
     public Insights insights() {
+        return cached("insights", FRESH, this::computeInsights);
+    }
+
+    /** Igual, pero acepta un cálculo de hasta 15 minutos: tablero, campana, alertas y avisos. */
+    @Transactional(readOnly = true)
+    public Insights insightsCached() {
+        return cached("insights", BACKGROUND, this::computeInsights);
+    }
+
+    private Insights computeInsights() {
         Long t = TenantContext.require();
         StoreSettings st = settings.forTenant(t);
         int window = st.analysisDays;
@@ -201,7 +273,7 @@ public class InsightsService {
         Map<Long, Instant> lastEver = lastSaleEver(t);
         Map<Long, BigDecimal> onOrder = purchases.onOrder(t);
         Map<Long, String> catNames = categories.findByTenantIdOrderBySortOrderAscNameAsc(t).stream().collect(Collectors.toMap(c -> c.id, c -> c.name));
-        List<Product> ps = products.findByTenantIdAndStatusOrderByNameAsc(t, "ACTIVE").stream().filter(p -> p.trackStock).toList();
+        List<Product> ps = lightProducts(t).stream().filter(p -> p.trackStock).toList();
         Instant now = Instant.now();
 
         // ABC por ingresos de la ventana.
@@ -292,12 +364,22 @@ public class InsightsService {
 
     // ---------------- Sugerencias de compra ----------------
 
+    /** Sugerencias de compra al día. */
     @Transactional(readOnly = true)
     public Suggestions suggestions() {
+        return cached("suggestions", FRESH, () -> computeSuggestions(insights()));
+    }
+
+    /** Igual, pero acepta un cálculo de hasta 15 minutos: tablero y revisión de avisos. */
+    @Transactional(readOnly = true)
+    public Suggestions suggestionsCached() {
+        return cached("suggestions", BACKGROUND, () -> computeSuggestions(insightsCached()));
+    }
+
+    private Suggestions computeSuggestions(Insights ins) {
         Long t = TenantContext.require();
         StoreSettings st = settings.forTenant(t);
-        Insights ins = insights();
-        Map<Long, Product> ps = products.findByTenantIdAndStatusOrderByNameAsc(t, "ACTIVE").stream().collect(Collectors.toMap(p -> p.id, Function.identity()));
+        Map<Long, Product> ps = lightProducts(t).stream().collect(Collectors.toMap(p -> p.id, Function.identity()));
         Map<Long, Supplier> sup = suppliers.findByTenantIdOrderByNameAsc(t).stream().filter(s -> s.active).collect(Collectors.toMap(s -> s.id, Function.identity()));
         Map<Long, List<SupplierProduct>> byProduct = supplierProducts.findByTenantId(t).stream().filter(sp -> sup.containsKey(sp.supplierId))
                 .collect(Collectors.groupingBy(sp -> sp.productId));
@@ -491,7 +573,7 @@ public class InsightsService {
         Long t = TenantContext.require();
         StoreSettings st = settings.forTenant(t);
         List<Alert> out = new ArrayList<>();
-        Insights ins = insights();
+        Insights ins = insightsCached();
         for (ProductInsight p : ins.products()) {
             if (p.flags().contains("AGOTADO")) {
                 out.add(new Alert("AGOTADO", "CRITICA", p.name() + " está agotado",

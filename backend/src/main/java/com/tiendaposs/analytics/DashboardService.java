@@ -145,13 +145,13 @@ public class DashboardService {
         List<StockItem> out = new ArrayList<>(), soon = new ArrayList<>(), noRot = new ArrayList<>();
         Pending pending;
         if (me.can(Permission.INVENTARIO_VER) || me.can(Permission.COMPRAS_VER)) {
-            for (InsightsService.ProductInsight p : insights.insights().products()) {
+            for (InsightsService.ProductInsight p : insights.insightsCached().products()) {
                 if (p.flags().contains("AGOTADO")) out.add(new StockItem(p.productId(), p.name(), p.stock(), p.coverageDays(), "AGOTADO"));
                 else if (p.flags().contains("AGOTAMIENTO_INMINENTE")) soon.add(new StockItem(p.productId(), p.name(), p.stock(), p.coverageDays(), "AGOTAMIENTO_INMINENTE"));
                 else if (p.flags().contains("BAJO_MINIMO")) soon.add(new StockItem(p.productId(), p.name(), p.stock(), p.coverageDays(), "BAJO_MINIMO"));
                 if (p.flags().contains("SIN_ROTACION")) noRot.add(new StockItem(p.productId(), p.name(), p.stock(), p.coverageDays(), "SIN_ROTACION"));
             }
-            InsightsService.Suggestions sug = insights.suggestions();
+            InsightsService.Suggestions sug = insights.suggestionsCached();
             int lines = sug.withoutSupplier().size(), critical = 0;
             for (InsightsService.SupplierSuggestion s : sug.suppliers()) {
                 lines += s.lines().size();

@@ -31,8 +31,9 @@ public class PublicStoreController {
 
     @GetMapping("/stores/{slug}")
     public ResponseEntity<PublicStore> catalog(@PathVariable String slug) {
-        // Corto: las existencias y el horario cambian, pero varios clientes seguidos no recargan todo.
-        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofSeconds(20)).cachePublic()).body(store.publicStore(slug));
+        // Corto: las existencias y el horario cambian, pero varios clientes seguidos no recargan todo (el servidor también
+        // guarda la vitrina 60 s).
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofSeconds(60)).cachePublic()).body(store.publicStore(slug));
     }
 
     /** Mesa del QR (restaurante): el cliente pide desde la mesa. */

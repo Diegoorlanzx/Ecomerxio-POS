@@ -132,6 +132,7 @@ public class OnlineStoreService {
     @Transactional
     public ConfigDto update(ConfigRequest r) {
         Long t = TenantContext.require();
+        evictPublic();
         StoreSettings st = settings.forTenant(t);
         if (r.enabled()) {
             ModulesService.check(st, "TIENDA_ONLINE");
@@ -203,8 +204,7 @@ public class OnlineStoreService {
 
     private ConfigDto toConfig(OnlineStore s) {
         StoreSettings st = settings.forTenant(s.tenantId);
-        long published = products.findByTenantIdAndStatusOrderByNameAsc(s.tenantId, "ACTIVE").stream()
-                .filter(p -> p.onlineVisible && p.parentId == null && !p.trackSerials).count();
+        long published = products.countOnlinePublished(s.tenantId);
         ZoneId z = zone(s.tenantId);
         OpenState os = openState(s, z);
         return new ConfigDto(s.enabled, st.hasModule("TIENDA_ONLINE"), planAllows(s.tenantId), s.slug, s.mode, s.welcome, s.whatsapp, s.showStock,
@@ -244,6 +244,7 @@ public class OnlineStoreService {
     @Transactional
     public int publish(List<PublishRequest> reqs) {
         Long t = TenantContext.require();
+        evictPublic();
         int changed = 0;
         for (PublishRequest r : reqs) {
             Product p = products.findByIdAndTenantId(r.productId(), t).orElseThrow(() -> ApiException.notFound("Producto no encontrado"));
@@ -317,8 +318,37 @@ public class OnlineStoreService {
         return s;
     }
 
+    /**
+     * Vitrina pública ya armada, hasta 60 segundos: muchas visitas seguidas no vuelven a leer todo el catálogo. Se arma de
+     * nuevo al instante si cambia el catálogo (versión de V55: nombres, precios, publicación) o la opción de fotos; si la
+     * tienda se apaga o su plan ya no la permite, published() responde 404 antes de mirar la copia.
+     */
+    private record CachedStore(long at, PublicStore store) {
+    }
+
+    private final Map<String, CachedStore> publicCache = new java.util.concurrent.ConcurrentHashMap<>();
+    static final long PUBLIC_CACHE_MS = 60_000;
+
     @Transactional(readOnly = true)
     public PublicStore publicStore(String slug) {
+        OnlineStore s = published(slug);
+        List<Number> v = products.catalogVersion(s.tenantId);
+        String key = s.slug + "#" + (v.isEmpty() ? -1 : v.get(0).longValue()) + "#" + settings.forTenant(s.tenantId).productPhotos;
+        long now = System.currentTimeMillis();
+        CachedStore c = publicCache.get(key);
+        if (c != null && now - c.at() <= PUBLIC_CACHE_MS) return c.store();
+        PublicStore fresh = buildPublicStore(slug);
+        if (publicCache.size() > 1_000) publicCache.clear();
+        publicCache.put(key, new CachedStore(now, fresh));
+        return fresh;
+    }
+
+    /** Olvida la vitrina guardada (al cambiar la configuración de la tienda en línea). */
+    public void evictPublic() {
+        publicCache.clear();
+    }
+
+    private PublicStore buildPublicStore(String slug) {
         OnlineStore s = published(slug);
         Long t = s.tenantId;
         Tenant tenant = tenants.findById(t).orElseThrow();

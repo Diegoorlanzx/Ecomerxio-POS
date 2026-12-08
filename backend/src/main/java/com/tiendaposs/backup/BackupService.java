@@ -50,7 +50,7 @@ public class BackupService {
 
     private static final Logger log = LoggerFactory.getLogger(BackupService.class);
     static final String FORMAT = "tiendaposs-backup";
-    static final int KEEP_AUTO = 7, KEEP_MANUAL = 20;
+    static final int KEEP_AUTO = 5, KEEP_MANUAL = 20;
     static final long MAX_UPLOAD = 60L * 1024 * 1024;
 
     /** Tablas de la tienda en orden de dependencia (padres primero) y cómo se filtran por tienda. */
@@ -184,19 +184,36 @@ public class BackupService {
                 .setParameter("t", t).setParameter("k", kind).setParameter("n", keep).executeUpdate();
     }
 
-    /** Copia automática cada noche (3:30 a. m.) de las tiendas que la tengan activa. */
+    /**
+     * Copia automática cada noche (3:30 a. m.) de las tiendas que la tengan activa y que hayan tenido movimiento
+     * (ventas o cambios registrados) desde su última copia: una tienda quieta ya tiene su copia y armar otra igual lee
+     * todos sus datos de la base sin ganar nada.
+     */
     @Scheduled(cron = "0 30 3 * * *", zone = "America/Bogota")
     public void nightly() {
         if (!schedulerEnabled) return;
         for (Tenant tenant : tenants.findAll()) {
             try {
                 if (!settings.forTenant(tenant.getId()).autoBackup) continue;
+                if (!changedSinceLastBackup(tenant.getId())) continue;
                 BackupDto b = store(tenant.getId(), "AUTOMATICA", "Sistema");
                 tx.executeWithoutResult(s -> audit.logInCurrentTx(tenant.getId(), null, "Sistema", "COPIA_SEGURIDAD", "Copia automática (" + kb(b.sizeBytes()) + ")"));
             } catch (Exception e) {
                 log.warn("Falló la copia automática de la tienda {}: {}", tenant.getId(), e.getMessage());
             }
         }
+    }
+
+    /** ¿Hubo ventas o cambios registrados desde la última copia de la tienda? Sin copias, sí. */
+    boolean changedSinceLastBackup(Long t) {
+        Boolean changed = tx.execute(s -> (Boolean) em.createNativeQuery("""
+                        select coalesce((select max(created_at) from backups where tenant_id = :t) is null
+                          or exists (select 1 from audit_events a where a.tenant_id = :t
+                                     and a.created_at > (select max(created_at) from backups where tenant_id = :t))
+                          or exists (select 1 from sales v where v.tenant_id = :t
+                                     and v.created_at > (select max(created_at) from backups where tenant_id = :t)), true)""")
+                .setParameter("t", t).getSingleResult());
+        return changed == null || changed;
     }
 
     // ---------------- Consultar y descargar ----------------

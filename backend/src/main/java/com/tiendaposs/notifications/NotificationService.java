@@ -313,13 +313,14 @@ public class NotificationService {
     // =====================================================================
 
     /**
-     * Lo usa la campana: si la última revisión fue hace más de 10 minutos, revisa de nuevo. Cada revisión hace muchas
-     * consultas (existencias, cartera, pagos, vencimientos), así que no se repite con cada refresco de la campana.
+     * Lo usa la campana: si la última revisión fue hace más de 30 minutos, revisa de nuevo. Cada revisión hace muchas
+     * consultas (existencias, cartera, pagos, vencimientos), así que no se repite con cada refresco de la campana; la
+     * revisión en segundo plano ya cubre las tiendas con movimiento.
      */
     public void scanIfStale() {
         Long t = TenantContext.require();
         Instant last = tx.execute(s -> channelsOf(t).lastScanAt);
-        if (last == null || last.isBefore(Instant.now().minus(10, ChronoUnit.MINUTES))) scanNow(t);
+        if (last == null || last.isBefore(Instant.now().minus(30, ChronoUnit.MINUTES))) scanNow(t);
     }
 
     /** Revisa una tienda ya, con permisos de sistema; devuelve cuántos avisos nuevos creó. */
@@ -341,16 +342,17 @@ public class NotificationService {
     }
 
     /**
-     * Revisión en segundo plano cada 15 minutos, solo de tiendas activas con movimiento en los últimos 7 días: las
-     * demás (demos, cerradas, sin uso) no ven avisos, y al volver la campana las revisa al abrirse.
+     * Revisión en segundo plano cada 30 minutos, solo de tiendas activas con movimiento en las últimas 48 horas: las
+     * demás (demos, cerradas, sin uso) no ven avisos, y al volver la campana las revisa al abrirse. El inventario
+     * inteligente que usa se calcula como mucho cada 15 minutos (InsightsService.insightsCached).
      */
-    @Scheduled(initialDelay = 60_000, fixedDelay = 900_000)
+    @Scheduled(initialDelay = 60_000, fixedDelay = 1_800_000)
     public void scheduledScan() {
         if (!schedulerEnabled) return;
         @SuppressWarnings("unchecked")
         List<Number> recent = tx.execute(s -> em.createNativeQuery("""
                 select t.id from tenants t where t.status = 'ACTIVE' and exists (
-                  select 1 from audit_events a where a.tenant_id = t.id and a.created_at > now() - interval '7 days')""").getResultList());
+                  select 1 from audit_events a where a.tenant_id = t.id and a.created_at > now() - interval '48 hours')""").getResultList());
         java.util.Set<Long> active = new java.util.HashSet<>();
         if (recent != null) recent.forEach(n -> active.add(n.longValue()));
         for (Tenant tenant : tenants.findAllById(active)) {
@@ -385,6 +387,7 @@ public class NotificationService {
         // ---- Inventario ----
         if (c.on(NotificationType.STOCK_CRITICO) || c.on(NotificationType.PROXIMO_AGOTAMIENTO) || c.on(NotificationType.SIN_ROTACION)
                 || c.on(NotificationType.EXCESO_INVENTARIO)) {
+            // Al día (la revisión corre cada 30 min): deja la copia que usan el tablero, las alertas y las sugerencias de abajo.
             List<InsightsService.ProductInsight> ps = insights.insights().products();
             BigDecimal days = c.threshold(NotificationType.PROXIMO_AGOTAMIENTO);
             // Se avisa UNA vez por situación (no todos los días): la clave no lleva fecha. Cuando el producto se
@@ -434,7 +437,7 @@ public class NotificationService {
         // ---- Compras ----
         if (c.on(NotificationType.PEDIDO_RECOMENDADO)) {
             Set<String> active = new HashSet<>();
-            for (InsightsService.SupplierSuggestion s : insights.suggestions().suppliers()) {
+            for (InsightsService.SupplierSuggestion s : insights.suggestionsCached().suppliers()) {
                 if (s.lines().isEmpty() || (s.critical() == 0 && (s.nextOrderDate() == null || s.nextOrderDate().isAfter(today)))) continue;
                 active.add("PEDIDO_SUGERIDO:" + s.supplierId());
                 create(c, NotificationType.PEDIDO_RECOMENDADO, s.critical() > 0 ? "ALTA" : null,

@@ -168,7 +168,7 @@ export default function AppShell() {
   const prefetchTenant = me?.tenant.id
   useEffect(() => {
     if (!prefetchTenant || !online) return
-    const paths = ['/categories', '/settings/pos', '/registers', '/credit', '/suppliers', '/finance/categories', '/finance/payables', '/purchases/suggestions', '/customers']
+    const paths = ['/categories', '/settings/pos', '/registers', '/credit', '/suppliers', '/finance/categories', '/finance/payables', '/customers']
     const run = () => paths.forEach((p) => void api(p).catch(() => undefined))
     const first = setTimeout(run, 8000)
     const id = setInterval(run, 30 * 60_000)

@@ -81,6 +81,19 @@ public final class CatalogRepos {
         @Query("select p.id, p.trackStock, p.stock, p.reserved, p.stockMin, p.stockMax from Product p where p.tenantId = ?1 and p.status = 'ACTIVE'")
         List<Object[]> stockRows(Long tenantId);
 
+        /**
+         * Lo que usa el inventario inteligente (sin descripción, foto, variantes ni impuestos): id, name, sku, categoryId,
+         * unit, stock, cost, lastCost, stockMin, stockMax, safetyStock, trackStock, createdAt. Activos, por nombre.
+         */
+        @Query("select p.id, p.name, p.sku, p.categoryId, p.unit, p.stock, p.cost, p.lastCost, p.stockMin, p.stockMax, p.safetyStock, "
+                + "p.trackStock, p.createdAt from Product p where p.tenantId = ?1 and p.status = 'ACTIVE' order by p.name")
+        List<Object[]> insightRows(Long tenantId);
+
+        /** Productos publicados en la tienda en línea (sin contar variantes ni los que llevan serial). */
+        @Query("select count(p) from Product p where p.tenantId = ?1 and p.status = 'ACTIVE' and p.onlineVisible = true "
+                + "and p.parentId is null and p.trackSerials = false")
+        long countOnlinePublished(Long tenantId);
+
         @Query(value = "select version from catalog_versions where tenant_id = ?1", nativeQuery = true)
         List<Number> catalogVersion(Long tenantId);
 

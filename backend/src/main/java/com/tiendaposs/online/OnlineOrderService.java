@@ -194,8 +194,16 @@ public class OnlineOrderService {
             throw ApiException.field("fulfillment", "esta tienda solo entrega a domicilio");
         }
 
-        Map<Long, Product> byId = new HashMap<>();
-        products.findByTenantIdAndStatusOrderByNameAsc(t, "ACTIVE").forEach(p -> byId.put(p.id, p));
+        // Solo los productos del carrito (y sus padres y componentes), a medida que se necesitan: antes cada pedido leía
+        // el catálogo completo de la tienda.
+        Map<Long, Product> byId = new HashMap<>() {
+            @Override
+            public Product get(Object key) {
+                if (!(key instanceof Long id)) return null;
+                if (!containsKey(id)) put(id, products.findByIdAndTenantId(id, t).filter(x -> "ACTIVE".equals(x.status)).orElse(null));
+                return super.get(id);
+            }
+        };
         Map<Long, List<ComboComponent>> comps = combos.findByTenantId(t).stream().collect(Collectors.groupingBy(c -> c.comboId));
         Map<Long, BigDecimal> need = new HashMap<>();
         List<OnlineOrderLine> ls = new ArrayList<>();

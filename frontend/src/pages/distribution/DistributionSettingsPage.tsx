@@ -114,7 +114,7 @@ function ListEditor({ initial, onClose, onSaved }: { initial: Partial<PriceListD
   // Nombres de los productos de la lista.
   useEffect(() => {
     if (!initial.items?.length) return
-    api<{ items: ProductDto[] }>('/products?size=500&status=ACTIVE&level=ITEMS')
+    api<{ items: ProductDto[] }>('/products?size=100&status=ACTIVE&level=ITEMS')
       .then((r) => {
         const names = new Map<number, { label: string; price: number }>()
         r.items.forEach((p) =>

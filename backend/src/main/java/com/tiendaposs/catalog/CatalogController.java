@@ -65,7 +65,7 @@ public class CatalogController {
                                         @RequestParam(required = false) String level,
                                         @RequestParam(defaultValue = "0") int page,
                                         @RequestParam(defaultValue = "50") int size) {
-        return catalog.search(q, categoryId, status, stock, level, Math.max(page, 0), Math.min(Math.max(size, 1), 200), sort);
+        return catalog.search(q, categoryId, status, stock, level, Math.max(page, 0), Math.min(Math.max(size, 1), 100), sort);
     }
 
     @GetMapping("/products/stock-value")

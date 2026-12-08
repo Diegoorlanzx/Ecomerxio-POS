@@ -73,7 +73,7 @@ export default function BackupsPage() {
       <Card className="p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-xl">
-            <Toggle checked={data.autoBackup} onChange={setAuto} label="Copia automática cada noche" hint="A las 3:30 a. m. se guarda una copia completa. Se conservan las últimas 7." />
+            <Toggle checked={data.autoBackup} onChange={setAuto} label="Copia automática cada noche" hint="A las 3:30 a. m. se guarda una copia completa si hubo movimiento ese día. Se conservan las últimas 5." />
           </div>
           <Button icon="backup" onClick={create} loading={creating}>
             Crear copia ahora

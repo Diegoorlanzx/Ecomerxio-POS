@@ -53,7 +53,7 @@ const STEPS: WizardStep[] = [
     description: 'Cada producto con su costo de compra',
     to: '/inventario',
     check: async () => {
-      const p = await api<Page<{ cost?: number }>>('/products?level=ITEMS&size=200')
+      const p = await api<Page<{ cost?: number }>>('/products?level=ITEMS&size=50')
       return p.items.length > 0 && p.items.filter((x) => Number(x.cost ?? 0) > 0).length >= p.items.length * 0.8
     },
   },
