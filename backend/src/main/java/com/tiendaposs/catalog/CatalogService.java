@@ -602,6 +602,14 @@ public class CatalogService {
                 .toList();
     }
 
+    /** Versión del catálogo (la suben triggers de la base, V55). 0 = el negocio aún no tiene productos. */
+    @Transactional(readOnly = true)
+    public CatalogVersion posCatalogVersion() {
+        Long t = TenantContext.require();
+        List<Number> r = products.catalogVersion(t);
+        return new CatalogVersion(r.isEmpty() ? 0L : r.get(0).longValue());
+    }
+
     /**
      * Existencias de la caja: lo que cambia al vender. Se pide después de cada venta en lugar de todo el catálogo, que
      * trae nombres, precios y fotos (con las fotos dentro de la base, eso era casi todo el tráfico de salida).

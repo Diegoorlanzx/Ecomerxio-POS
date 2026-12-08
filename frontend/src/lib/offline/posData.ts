@@ -13,6 +13,35 @@ export interface PosData {
   savedAt: string
 }
 
+/** Copia del catálogo en el equipo con la versión que tenía al bajarlo. */
+interface CatalogCopy {
+  version: number
+  catalog: PosProduct[]
+}
+
+/**
+ * Catálogo de la caja sin volver a bajarlo si no cambió: pregunta la versión (un número) y, si es la de la copia del
+ * equipo, solo pide las existencias. La versión la sube la base cuando cambia algo que la caja muestra (nombre, precio,
+ * código, foto…), no con ventas ni movimientos de inventario. Lo usan la caja y los ajustes de restaurante.
+ */
+export async function fetchPosCatalog(tenantId: number): Promise<PosProduct[]> {
+  const copyKey = `pos-catalog-${tenantId}`
+  const { version } = await api<{ version: number }>('/pos/catalog/version')
+  const copy = await kvGet<CatalogCopy>(copyKey)
+  if (copy && copy.version === version) {
+    const stock = await api<PosStock[]>('/pos/stock')
+    const byId = new Map(stock.map((s) => [s.id, s]))
+    return copy.catalog.map((p) => {
+      const s = byId.get(p.id)
+      return s ? { ...p, stock: s.stock, stockStatus: s.stockStatus } : p
+    })
+  }
+  // Se guarda con la versión leída ANTES de bajarlo: si cambió en medio, la próxima vez no coincide y se vuelve a bajar.
+  const catalog = await api<PosProduct[]>('/pos/catalog')
+  void kvSet(copyKey, { version, catalog } satisfies CatalogCopy)
+  return catalog
+}
+
 /**
  * Datos de la caja: se bajan del servidor y se guardan en el equipo; sin internet se usa la copia
  * guardada (catálogo, promociones, ajustes y el turno abierto).
@@ -27,7 +56,7 @@ export function usePosData(tenantId: number | undefined, userId?: number) {
     if (!tenantId) return
     try {
       const [catalog, categories, promotions, settings, shift] = await Promise.all([
-        api<PosProduct[]>('/pos/catalog'),
+        fetchPosCatalog(tenantId),
         api<Category[]>('/categories'),
         api<Promotion[]>('/pos/promotions?onlyActive=true'),
         api<StoreSettings>('/settings/pos'),

@@ -729,7 +729,8 @@ public class EInvoiceService {
 
     // =================================================================== Cola y procesamiento
 
-    @Scheduled(initialDelay = 20_000, fixedDelay = 15_000)
+    /** Cada minuto (antes 15 s): la factura sale igual en menos de un minuto y son 4 veces menos consultas a la base. */
+    @Scheduled(initialDelay = 20_000, fixedDelay = 60_000)
     public void processQueue() {
         if (!async) return;
         processDue();

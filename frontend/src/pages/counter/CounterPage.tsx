@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Banner, Button, Card, EmptyState, Icon, Spinner, useToast } from '../../components/ui'
 import { api, ApiError } from '../../lib/api'
 import { relative } from '../../lib/format'
+import { usePolling } from '../../lib/usePolling'
 
 type Status = 'PREPARANDO' | 'LISTO' | 'ENTREGADO'
 
@@ -33,11 +34,8 @@ export default function CounterPage() {
       })
       .catch((e) => setError(e.message))
   }, [])
-  useEffect(() => {
-    load()
-    const id = window.setInterval(load, 8000)
-    return () => window.clearInterval(id)
-  }, [load])
+  // Puede ser la TV de los turnos: no se pausa por inactividad, solo con la pestaña oculta.
+  usePolling(load, { every: 8000, pauseWhenIdle: false })
 
   async function move(o: CounterOrder, status: Status) {
     try {

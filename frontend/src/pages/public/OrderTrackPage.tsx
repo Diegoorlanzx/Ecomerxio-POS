@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Banner, Button, Icon, Spinner } from '../../components/ui'
 import { dateTime, money, qty } from '../../lib/format'
 import { publicApi, type PublicOrder } from '../../lib/onlineTypes'
+import { usePolling } from '../../lib/usePolling'
 
 const STEPS: { status: string; label: string; icon: string }[] = [
   { status: 'NUEVO', label: 'Recibido', icon: 'receipt_long' },
@@ -19,24 +20,17 @@ export default function OrderTrackPage() {
   const [o, setO] = useState<PublicOrder | null>(null)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    let alive = true
-    const load = () =>
-      publicApi<PublicOrder>(`/orders/${encodeURIComponent(token)}`)
-        .then((r) => {
-          if (!alive) return
-          setO(r)
-          setError('')
-          document.title = `Pedido #${r.number} · ${r.storeName}`
-        })
-        .catch((e) => alive && setError(e.message))
-    load()
-    const t = setInterval(load, 15000)
-    return () => {
-      alive = false
-      clearInterval(t)
-    }
+  const load = useCallback(() => {
+    publicApi<PublicOrder>(`/orders/${encodeURIComponent(token)}`)
+      .then((r) => {
+        setO(r)
+        setError('')
+        document.title = `Pedido #${r.number} · ${r.storeName}`
+      })
+      .catch((e) => setError(e.message))
   }, [token])
+  // El cliente mira su pedido sin tocar la pantalla: solo se pausa con la pestaña oculta.
+  usePolling(load, { every: 30_000, pauseWhenIdle: false })
 
   if (error && !o) return <div className="mx-auto max-w-md p-6 pt-20 text-center font-semibold">{error}</div>
   if (!o) return <Spinner label="Cargando tu pedido…" />

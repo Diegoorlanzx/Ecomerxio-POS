@@ -57,6 +57,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (header != null && header.startsWith("Bearer ")) {
                 tenant = authenticate(header.substring(7));
             }
+            // Los cambios (vender, crear, editar) leen la tienda al día para decidir si está en solo lectura o
+            // suspendida; las consultas, que son casi todo el tráfico, usan la copia de AuthCache.
+            if (tenant != null && WRITES.contains(request.getMethod())) {
+                tenant = tenants.findById(tenant.getId()).orElse(null);
+                if (tenant == null || !"ACTIVE".equals(tenant.getStatus())) {
+                    SecurityContextHolder.clearContext();
+                    TenantContext.clear();
+                }
+            }
             if (tenant != null && blockedByReadOnly(request, tenant)) {
                 response.setStatus(402);
                 response.setContentType("application/json");
@@ -66,10 +75,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
             chain.doFilter(request, response);
+            if (changesSessions(request)) AuthCache.evictAll();
         } finally {
             TenantContext.clear();
             SecurityContextHolder.clearContext();
         }
+    }
+
+    /** Rutas cuyos cambios pueden afectar quién entra y con qué permisos (también las que escriben con SQL directo). */
+    private static final List<String> SESSION_CHANGING = List.of("/api/users", "/api/roles", "/api/auth/", "/api/subscription",
+            "/api/backups", "/api/platform", "/api/store");
+
+    private static boolean changesSessions(HttpServletRequest request) {
+        if (!WRITES.contains(request.getMethod())) return false;
+        String path = request.getRequestURI();
+        return SESSION_CHANGING.stream().anyMatch(path::startsWith);
     }
 
     private boolean blockedByReadOnly(HttpServletRequest request, Tenant tenant) {
@@ -90,18 +110,29 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return null;
         }
         Integer tv = claims.get("tv", Integer.class);
-        User user = users.findById(userId).orElse(null);
-        if (user == null || !user.isActive() || tv == null || tv != user.getTokenVersion()) return null;
-        Tenant tenant = null;
-        if (user.getTenantId() != null) {
-            tenant = tenants.findById(user.getTenantId()).orElse(null);
-            if (tenant == null || !"ACTIVE".equals(tenant.getStatus())) return null;
+        if (tv == null) return null;
+        AuthCache.Entry cached = AuthCache.get(userId);
+        if (cached == null) {
+            User user = users.findById(userId).orElse(null);
+            if (user == null) return null;
+            Tenant tenant = null;
+            if (user.getTenantId() != null) {
+                tenant = tenants.findById(user.getTenantId()).orElse(null);
+                if (tenant == null) return null;
+            }
+            var principal = new AuthUser(user.getId(), user.getTenantId(), user.getFullName(), user.getEmail(),
+                    user.isOwner(), user.effectivePermissions());
+            cached = new AuthCache.Entry(user.getTokenVersion(), user.isActive(), principal, tenant,
+                    System.currentTimeMillis() + AuthCache.TTL_MS);
+            AuthCache.put(userId, cached);
         }
-        var principal = new AuthUser(user.getId(), user.getTenantId(), user.getFullName(), user.getEmail(),
-                user.isOwner(), user.effectivePermissions());
+        if (!cached.active() || tv != cached.tokenVersion()) return null;
+        Tenant tenant = cached.tenant();
+        if (cached.principal().tenantId() != null && !"ACTIVE".equals(tenant.getStatus())) return null;
+        var principal = cached.principal();
         var auth = new UsernamePasswordAuthenticationToken(principal, null, principal.authorities());
         SecurityContextHolder.getContext().setAuthentication(auth);
-        TenantContext.set(user.getTenantId());
+        TenantContext.set(principal.tenantId());
         return tenant;
     }
 }

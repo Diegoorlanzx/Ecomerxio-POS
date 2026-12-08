@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Banner, Button, Card, Chip, EmptyState, Field, Icon, Modal, Spinner, Tabs, useToast } from '../../components/ui'
 import { api, ApiError } from '../../lib/api'
@@ -11,6 +11,7 @@ import type { Receipt, SaleDto, StoreSettings } from '../../lib/posTypes'
 import CheckoutModal, { type CheckoutPayload } from '../pos/CheckoutModal'
 import { PrintArea, ReceiptView } from '../pos/Receipt'
 import { waDigits } from '../public/StorefrontPage'
+import { usePolling } from '../../lib/usePolling'
 
 const COLUMNS: { key: string; title: string; statuses: string[]; icon: string }[] = [
   { key: 'nuevos', title: 'Nuevos', statuses: ['NUEVO'], icon: 'notifications_active' },
@@ -36,11 +37,7 @@ export default function OrdersPage() {
       })
       .catch((e) => setError(e.message))
   }, [tab])
-  useEffect(() => {
-    load()
-    const t = setInterval(load, 15000)
-    return () => clearInterval(t)
-  }, [load])
+  usePolling(load, { every: 20_000 })
 
   return (
     <div className="space-y-4">

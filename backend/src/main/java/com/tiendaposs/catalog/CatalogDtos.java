@@ -156,6 +156,10 @@ public final class CatalogDtos {
     public record PosStock(Long id, BigDecimal stock, String stockStatus) {
     }
 
+    /** Versión del catálogo de la caja (V55): cambia con lo que la caja muestra, no con ventas ni existencias. */
+    public record CatalogVersion(long version) {
+    }
+
     public record PosPresentation(Long id, String name, BigDecimal factor, String barcode, BigDecimal price,
                                   BigDecimal minPrice, boolean isBase) {
     }

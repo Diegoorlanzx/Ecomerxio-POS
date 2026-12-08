@@ -123,7 +123,7 @@ public class EInvoiceController {
         return einvoice.dto(einvoice.createSupportDocument(TenantContext.require(), receiptId));
     }
 
-    /** Procesa ya lo que está en cola (normalmente lo hace solo cada 15 s). */
+    /** Procesa ya lo que está en cola (normalmente lo hace solo cada minuto). */
     @PostMapping("/process")
     public Map<String, Integer> process() {
         return Map.of("processed", einvoice.processDue());

@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 @Entity
+@jakarta.persistence.EntityListeners(com.tiendaposs.security.AuthCacheEvictor.class)
 @Table(name = "users")
 public class User {
 

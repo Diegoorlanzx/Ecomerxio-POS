@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../lib/api'
 import { Icon } from './ui'
+import { usePolling } from '../lib/usePolling'
 
 /** Dos tonos cortos (no necesita archivos de sonido). */
 function beep() {
@@ -26,27 +27,24 @@ function beep() {
   }
 }
 
-/** Pedidos en línea por atender, con aviso sonoro cuando llega uno nuevo. Revisa cada 20 segundos. */
+/** Pedidos en línea por atender, con aviso sonoro cuando llega uno nuevo. Revisa cada 30 segundos (60 con la pestaña oculta). */
 export default function OrdersButton({ online }: { online: boolean }) {
   const [n, setN] = useState(0)
   const last = useRef<number | null>(null)
-  useEffect(() => {
-    if (!online) return
-    const load = () =>
-      api<{ nuevos: number; activos: number }>('/online-orders/counts')
-        .then((c) => {
-          if (last.current !== null && c.nuevos > last.current) {
-            beep()
-            navigator.vibrate?.([120, 80, 120])
-          }
-          last.current = c.nuevos
-          setN(c.nuevos)
-        })
-        .catch(() => {})
-    load()
-    const t = setInterval(load, 20000)
-    return () => clearInterval(t)
-  }, [online])
+  const load = useCallback(() => {
+    api<{ nuevos: number; activos: number }>('/online-orders/counts')
+      .then((c) => {
+        if (last.current !== null && c.nuevos > last.current) {
+          beep()
+          navigator.vibrate?.([120, 80, 120])
+        }
+        last.current = c.nuevos
+        setN(c.nuevos)
+      })
+      .catch(() => {})
+  }, [])
+  // Avisa con sonido: no se pausa por inactividad y con la pestaña oculta sigue revisando, más despacio.
+  usePolling(load, { every: 30_000, whenHidden: 60_000, pauseWhenIdle: false, enabled: online })
   return (
     <Link
       to="/pedidos"

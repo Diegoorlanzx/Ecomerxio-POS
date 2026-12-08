@@ -4,6 +4,7 @@ import { Banner, Button, Card, Chip, EmptyState, Field, Icon, Modal, SelectField
 import QrCode from '../../components/QrCode'
 import { api, ApiError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
+import { fetchPosCatalog } from '../../lib/offline/posData'
 import { money } from '../../lib/format'
 import type { PosProduct } from '../../lib/posTypes'
 import type { DiningTableDto, Floor, ModifierGroupDto, StationCategory } from '../../lib/restaurantTypes'
@@ -298,10 +299,13 @@ function ModifiersTab() {
   const [q, setQ] = useState('')
   const [error, setError] = useState('')
   const load = useCallback(() => void api<ModifierGroupDto[]>('/restaurant/modifiers').then(setGroups), [])
+  const tenantId = useAuth().me?.tenant.id
   useEffect(() => {
     load()
-    api<PosProduct[]>('/pos/catalog').then(setProducts).catch(() => setProducts([]))
-  }, [load])
+    if (!tenantId) return
+    // La copia del catálogo de la caja: si no cambió, no se vuelve a bajar.
+    fetchPosCatalog(tenantId).then(setProducts).catch(() => setProducts([]))
+  }, [load, tenantId])
   const names = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products])
   /** Productos que una opción puede descontar: simples (no combos ni productos con variantes). */
   const stockable = useMemo(() => products.filter((p) => p.productType !== 'COMBO' && p.productType !== 'PADRE'), [products])

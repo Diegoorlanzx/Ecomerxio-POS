@@ -81,6 +81,9 @@ public final class CatalogRepos {
         @Query("select p.id, p.trackStock, p.stock, p.reserved, p.stockMin, p.stockMax from Product p where p.tenantId = ?1 and p.status = 'ACTIVE'")
         List<Object[]> stockRows(Long tenantId);
 
+        @Query(value = "select version from catalog_versions where tenant_id = ?1", nativeQuery = true)
+        List<Number> catalogVersion(Long tenantId);
+
         List<Product> findByTenantIdOrderByNameAsc(Long tenantId);
 
         long countByCategoryId(Long categoryId);

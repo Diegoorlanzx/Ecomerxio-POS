@@ -5,6 +5,7 @@ import { api, ApiError } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
 import { money } from '../../lib/format'
 import type { SaleDto } from '../../lib/posTypes'
+import { usePolling } from '../../lib/usePolling'
 import {
   addDays,
   ampm,
@@ -41,11 +42,8 @@ export default function AgendaPage() {
       .then((a) => (setAgenda(a), setError('')))
       .catch((e) => setError(e.message))
   }, [date])
-  useEffect(() => {
-    load()
-    const id = setInterval(load, 30_000) // citas que llegan desde la tienda en línea
-    return () => clearInterval(id)
-  }, [load])
+  // Citas que llegan desde la tienda en línea.
+  usePolling(load, { every: 60_000 })
   useEffect(
     () =>
       void api<ServiceDto[]>('/services/catalog')

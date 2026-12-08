@@ -174,6 +174,12 @@ public class CatalogController {
         return catalog.posCatalog();
     }
 
+    @GetMapping("/pos/catalog/version")
+    @PreAuthorize("hasAnyAuthority('POS_VENDER','PRODUCTOS_VER')")
+    public CatalogVersion posCatalogVersion() {
+        return catalog.posCatalogVersion();
+    }
+
     @GetMapping("/pos/stock")
     @PreAuthorize("hasAnyAuthority('POS_VENDER','PRODUCTOS_VER')")
     public List<PosStock> posStock() {

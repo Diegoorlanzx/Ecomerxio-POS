@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth'
 import { relative } from '../lib/format'
 import { SEVERITY_DOT, type Inbox, type NotificationItem } from '../lib/notificationTypes'
 import { Icon } from './ui'
+import { usePolling } from '../lib/usePolling'
 
 /** Campana del encabezado: notificaciones del negocio (cada usuario ve lo que su rol puede atender). */
 export default function AlertsBell({ online }: { online: boolean }) {
@@ -22,12 +23,7 @@ export default function AlertsBell({ online }: { online: boolean }) {
       .catch(() => {})
   }, [])
 
-  useEffect(() => {
-    if (!me || !online) return
-    loadCount()
-    const t = setInterval(loadCount, 60000)
-    return () => clearInterval(t)
-  }, [me, online, loadCount])
+  usePolling(loadCount, { every: 120_000, enabled: !!me && online })
 
   useEffect(() => {
     if (!open) return

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Banner, Button, EmptyState, Field, Icon, Modal, Spinner, Tabs, useToast } from '../../components/ui'
 import { api, ApiError } from '../../lib/api'
@@ -9,6 +9,7 @@ import { playAlert, unlockSound } from '../../lib/kitchenAlerts'
 import { TABLE_STATE, type DiningTableDto, type Floor, type HandoffItem, type TableOrder, type TableShape } from '../../lib/restaurantTypes'
 import { METHOD_LABELS, type SaleDto } from '../../lib/posTypes'
 import { FloorPlan, layoutSpots, type Spot } from './FloorPlan'
+import { usePolling } from '../../lib/usePolling'
 
 const hour = (iso: string) => new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
 const VIEW_KEY = 'tp_floor_view'
@@ -114,11 +115,8 @@ export default function FloorPage() {
         .catch(() => {})
     }
   }, [has, toast, cashier])
-  useEffect(() => {
-    load()
-    const id = setInterval(load, 6_000) // la cocina va marcando platos listos
-    return () => clearInterval(id)
-  }, [load])
+  // La cocina va marcando platos listos; los meseros la miran sin tocarla, así que no se pausa por inactividad.
+  usePolling(load, { every: 10_000, pauseWhenIdle: false })
 
   const goAccount = (id: number, charge = false) => navigate(`/pos?cuenta=${id}${charge ? '&cobrar=1' : ''}`)
 

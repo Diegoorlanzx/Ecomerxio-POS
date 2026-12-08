@@ -312,11 +312,14 @@ public class NotificationService {
     // Revisión del negocio
     // =====================================================================
 
-    /** Lo usa la campana: si la última revisión fue hace más de 2 minutos, revisa de nuevo. */
+    /**
+     * Lo usa la campana: si la última revisión fue hace más de 10 minutos, revisa de nuevo. Cada revisión hace muchas
+     * consultas (existencias, cartera, pagos, vencimientos), así que no se repite con cada refresco de la campana.
+     */
     public void scanIfStale() {
         Long t = TenantContext.require();
         Instant last = tx.execute(s -> channelsOf(t).lastScanAt);
-        if (last == null || last.isBefore(Instant.now().minus(2, ChronoUnit.MINUTES))) scanNow(t);
+        if (last == null || last.isBefore(Instant.now().minus(10, ChronoUnit.MINUTES))) scanNow(t);
     }
 
     /** Revisa una tienda ya, con permisos de sistema; devuelve cuántos avisos nuevos creó. */
@@ -337,10 +340,20 @@ public class NotificationService {
         }
     }
 
-    @Scheduled(initialDelay = 60_000, fixedDelay = 300_000)
+    /**
+     * Revisión en segundo plano cada 15 minutos, solo de tiendas activas con movimiento en los últimos 7 días: las
+     * demás (demos, cerradas, sin uso) no ven avisos, y al volver la campana las revisa al abrirse.
+     */
+    @Scheduled(initialDelay = 60_000, fixedDelay = 900_000)
     public void scheduledScan() {
         if (!schedulerEnabled) return;
-        for (Tenant tenant : tenants.findAll()) {
+        @SuppressWarnings("unchecked")
+        List<Number> recent = tx.execute(s -> em.createNativeQuery("""
+                select t.id from tenants t where t.status = 'ACTIVE' and exists (
+                  select 1 from audit_events a where a.tenant_id = t.id and a.created_at > now() - interval '7 days')""").getResultList());
+        java.util.Set<Long> active = new java.util.HashSet<>();
+        if (recent != null) recent.forEach(n -> active.add(n.longValue()));
+        for (Tenant tenant : tenants.findAllById(active)) {
             try {
                 scanNow(tenant.getId());
             } catch (Exception e) {

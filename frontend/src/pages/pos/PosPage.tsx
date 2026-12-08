@@ -29,6 +29,7 @@ import { QuickProductModal } from '../inventory/QuickProductModal'
 import type { Floor, ModifierGroupDto } from '../../lib/restaurantTypes'
 import { HandoffModal, HandoffNotice, TableSwitcher } from './HandoffParts'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { usePolling } from '../../lib/usePolling'
 
 type Mode = { kind: 'sale' } | { kind: 'account'; sale: SaleDto }
 
@@ -224,12 +225,7 @@ export default function PosPage() {
     if (!navigator.onLine) return
     api<Floor>('/restaurant/floor').then(setFloorLive).catch(() => {})
   }, [])
-  useEffect(() => {
-    if (!tableAccountId) return
-    loadFloorLive()
-    const t = setInterval(loadFloorLive, 8000)
-    return () => clearInterval(t)
-  }, [tableAccountId, loadFloorLive])
+  usePolling(loadFloorLive, { every: 10_000, enabled: !!tableAccountId })
   const currentHandoff = useMemo(() => {
     if (!tableAccountId || !floorLive) return null
     for (const t of floorLive.tables) for (const a of t.accounts) if (a.id === tableAccountId) return a.handoff ?? null
@@ -246,11 +242,8 @@ export default function PosPage() {
     if (!navigator.onLine || waiter) return
     api<AccountSummary[]>('/pos/accounts').then(setAccounts).catch(() => {})
   }, [waiter])
-  useEffect(() => {
-    loadAccounts()
-    const t = setInterval(loadAccounts, 8000)
-    return () => clearInterval(t)
-  }, [loadAccounts])
+  // Cuentas abiertas (otras cajas o meseros las cambian): pausa con la pestaña oculta o la caja sin usar.
+  usePolling(loadAccounts, { every: 15_000 })
 
   // Al volver la red: enviar ventas pendientes y refrescar catálogo y cuentas.
   useEffect(() => {

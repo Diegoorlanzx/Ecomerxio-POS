@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Banner, Card, Chip, EmptyState, Icon, Spinner, Tabs, InfoTip } from '../../components/ui'
 import { api } from '../../lib/api'
@@ -8,6 +8,7 @@ import HelpTip from '../../components/guide/HelpTip'
 import { useAuth } from '../../lib/auth'
 import { money, pct, qty } from '../../lib/format'
 import { DIGITAL_WALLETS, METHOD_ICONS, METHOD_LABELS } from '../../lib/posTypes'
+import { usePolling } from '../../lib/usePolling'
 
 type PeriodKey = PeriodStat['key']
 
@@ -35,12 +36,10 @@ export default function DashboardPage() {
   const [period, setPeriod] = useState<PeriodKey>('dia')
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    const load = () => api<Dashboard>('/dashboard').then(setD).catch((e) => setError(e.message))
-    load()
-    const t = setInterval(load, 60000)
-    return () => clearInterval(t)
+  const load = useCallback(() => {
+    api<Dashboard>('/dashboard').then(setD).catch((e) => setError(e.message))
   }, [])
+  usePolling(load, { every: 120_000 })
 
   if (error) return <Banner>{error}</Banner>
   if (!d) return <Spinner />

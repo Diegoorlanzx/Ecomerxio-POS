@@ -6,6 +6,7 @@ import { playAlert, setSoundEnabled, soundEnabled, soundUnlocked, unlockSound } 
 import { autoPrintEnabled, groupComandas, printComandas, printWidth, setAutoPrint, setPrintWidth } from '../../lib/kitchenPrint'
 import type { KitchenTicketDto } from '../../lib/restaurantTypes'
 import { useDragDrop } from '../../lib/dragDrop'
+import { usePolling } from '../../lib/usePolling'
 
 type StationTab = 'COCINA' | 'BAR' | 'TODAS'
 type Column = { status: KitchenTicketDto['status']; title: string; next: KitchenTicketDto['status']; action: string; tone: string }
@@ -79,10 +80,9 @@ export default function KitchenPage() {
   }, [station])
   useEffect(() => {
     seen.current = null
-    load()
-    const id = setInterval(load, 5000)
-    return () => clearInterval(id)
   }, [load])
+  // Pantalla de pared: nadie la toca, así que no se pausa por inactividad; solo con la pestaña oculta.
+  usePolling(load, { every: 8000, pauseWhenIdle: false })
 
   /** Cambia de columna uno o varios platos. Se mueven en pantalla de una vez y, si el servidor falla, se recarga. */
   async function moveMany(items: KitchenTicketDto[], status: KitchenTicketDto['status']) {

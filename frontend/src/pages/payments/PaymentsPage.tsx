@@ -13,6 +13,7 @@ import {
 import { dateTime, imageToDataUrl, money, relative, shortDate } from '../../lib/format'
 import { METHOD_ICONS, METHOD_LABELS, PAYMENT_STATUS, type StoreSettings } from '../../lib/posTypes'
 import { serverUrl } from '../../lib/host'
+import { usePolling } from '../../lib/usePolling'
 
 type Tab = 'pendientes' | 'historial' | 'conciliar' | 'cuentas'
 const DIGITAL = ['NEQUI', 'DAVIPLATA', 'BREB', 'TRANSFERENCIA']
@@ -74,11 +75,7 @@ function PendingTab({ onCount }: { onCount: (n: number) => void }) {
       .catch((e) => setError(e.message))
     api<PaymentRow[]>('/payments?status=RECHAZADO').then(setRejected).catch(() => {})
   }, [onCount])
-  useEffect(() => {
-    load()
-    const t = setInterval(load, 30000)
-    return () => clearInterval(t)
-  }, [load])
+  usePolling(load, { every: 60_000 })
 
   if (error) return <Banner>{error}</Banner>
   if (!pending) return <Spinner />

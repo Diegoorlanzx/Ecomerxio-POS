@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import java.time.Instant;
 
 @Entity
+@jakarta.persistence.EntityListeners(com.tiendaposs.security.AuthCacheEvictor.class)
 @Table(name = "tenants")
 public class Tenant {
 

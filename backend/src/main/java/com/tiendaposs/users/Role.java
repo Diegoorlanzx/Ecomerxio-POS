@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 @Entity
+@jakarta.persistence.EntityListeners(com.tiendaposs.security.AuthCacheEvictor.class)
 @Table(name = "roles")
 public class Role {
 
