@@ -70,6 +70,7 @@ const TITLES: Record<string, string> = {
   '/negocio': 'Tipo de negocio',
   '/garantias': 'Garantías',
   '/etiquetas-bascula': 'Etiquetas de báscula',
+  '/hoja-codigos': 'Hoja de códigos',
   '/guia': 'Guía interactiva',
   '/facturacion': 'Facturación electrónica',
   '/contabilidad': 'Contabilidad',

@@ -460,7 +460,10 @@ export default function PosPage() {
       if (!c) return
       const pid = byBarcode.get(c)
       if (pid) {
-        addPresentation(pid)
+        // Lo que se vende por peso o medida (tomate de la hoja de códigos) abre la báscula con el producto ya elegido.
+        const hit = byPresentation.get(pid)
+        if (hit && hit.p.unit !== 'UNIDAD' && Number(hit.pr.factor) === 1) setMeasureAsk(hit.p)
+        else addPresentation(pid)
         setQuery('')
         return true
       }
@@ -479,7 +482,7 @@ export default function PosPage() {
       }
       return false
     },
-    [byBarcode, addPresentation, data, has, catalog, toast],
+    [byBarcode, byPresentation, addPresentation, data, has, catalog, toast],
   )
 
   // ---------------- atajos de teclado ----------------

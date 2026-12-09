@@ -26,6 +26,7 @@ cd backend && "$MVN" test
 | Cigarrería El Paisa | Dueño | dueno@demo.tiendaposs.test | Demo2026pos |
 | Cigarrería El Paisa | Cajero | cajero@demo.tiendaposs.test | Demo2026pos |
 | Ferretería Prueba Cotizaciones | Dueño | cotizaciones@tiendademo.test | Prueba2026x |
+| Fruver Códigos Prueba (hoja de códigos, base 55434) | Dueño | dueno@fruvercodigos.test | FruverCod2026! |
 | La Fonda (restaurante de prueba, `scripts/demo_restaurante.py`) | Dueño | restaurante@demo.tiendaposs.test | Fonda2026pos! |
 | La Fonda | Mesero (solo sus mesas, no cobra) | mesero@demo.tiendaposs.test | Fonda2026pos! |
 | La Fonda | Cocina o bar (solo la pantalla de cocina) | cocina@demo.tiendaposs.test | Fonda2026pos! |

@@ -88,6 +88,7 @@ export default function ProductForm({
   )
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
+  const [genCode, setGenCode] = useState(false)
   const [saving, setSaving] = useState(false)
   const [cats, setCats] = useState<Category[]>(categories)
   // Fase 6 (catálogo): si la tienda sube su propia foto y la base no tiene foto de ese código, se le pregunta UNA vez si la comparte.
@@ -412,7 +413,32 @@ export default function ProductForm({
               placeholder="Ej: subió el proveedor"
             />
           )}
-          {base && !base.barcode && <p className="mt-2 text-xs text-muted">Tip: con el código de barras el producto se agrega a la venta con el lector.</p>}
+          {base && !base.barcode && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <p className="flex-1 text-xs text-muted">
+                Con el código de barras el producto se agrega a la venta con el lector. ¿No trae código de fábrica (fruta, verdura, pan)? Genera uno de la tienda.
+              </p>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon="barcode"
+                disabled={genCode}
+                onClick={async () => {
+                  setGenCode(true)
+                  try {
+                    const r = await api<{ code: string }>('/products/internal-barcode/next')
+                    setRows((rs) => rs.map((x) => (x.isBase && !x.barcode ? { ...x, barcode: r.code } : x)))
+                  } catch {
+                    setError('No se pudo generar el código. Revisa la conexión e inténtalo de nuevo.')
+                  } finally {
+                    setGenCode(false)
+                  }
+                }}
+              >
+                Generar código
+              </Button>
+            </div>
+          )}
         </section>
 
         <section className={`grid gap-3 sm:grid-cols-4 ${isParent || isCombo ? 'hidden' : ''}`}>

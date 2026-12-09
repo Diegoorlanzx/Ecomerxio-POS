@@ -61,6 +61,7 @@ const OnlineStorePage = lazy(() => import('./pages/online/OnlineStorePage'))
 const OrdersPage = lazy(() => import('./pages/online/OrdersPage'))
 const WarrantyPage = lazy(() => import('./pages/inventory/WarrantyPage'))
 const ScaleLabelsPage = lazy(() => import('./pages/inventory/ScaleLabelsPage'))
+const CodeSheetPage = lazy(() => import('./pages/inventory/CodeSheetPage'))
 const GuidePage = lazy(() => import('./pages/guide/GuidePage'))
 const OutboxPage = lazy(() => import('./pages/offline/OutboxPage'))
 const LegalPublicPage = lazy(() => import('./pages/legal/LegalPublicPage'))
@@ -209,6 +210,7 @@ export default function App() {
         <Route path="/mostrador" element={<Guard when={(c) => c('POS_VENDER')}><CounterPage /></Guard>} />
         <Route path="/formulas" element={<Guard when={(c) => c('REPORTES_VER')}><PrescriptionsPage /></Guard>} />
         <Route path="/garantias" element={<Guard when={(c) => c('POS_VENDER') || c('POS_DEVOLUCION') || c('INVENTARIO_VER') || c('PRODUCTOS_VER')}><WarrantyPage /></Guard>} />
+        <Route path="/hoja-codigos" element={<Guard when={(c) => c('PRODUCTOS_VER') || c('INVENTARIO_VER')}><CodeSheetPage /></Guard>} />
         <Route path="/etiquetas-bascula" element={<Guard when={(c) => c('PRODUCTOS_VER') || c('INVENTARIO_VER')}><ScaleLabelsPage /></Guard>} />
         <Route path="/guia" element={<GuidePage />} />
         <Route path="/pendientes" element={<OutboxPage />} />

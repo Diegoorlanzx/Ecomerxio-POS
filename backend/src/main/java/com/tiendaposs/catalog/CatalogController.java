@@ -21,9 +21,12 @@ public class CatalogController {
     private final ProductCsvService csv;
     private final ProductBulkService bulk;
     private final AdvancedCatalogService advanced;
+    private final InternalBarcodeService internalCodes;
 
-    public CatalogController(CatalogService catalog, ProductCsvService csv, ProductBulkService bulk, AdvancedCatalogService advanced) {
+    public CatalogController(CatalogService catalog, ProductCsvService csv, ProductBulkService bulk, AdvancedCatalogService advanced,
+                             InternalBarcodeService internalCodes) {
         this.catalog = catalog;
+        this.internalCodes = internalCodes;
         this.advanced = advanced;
         this.csv = csv;
         this.bulk = bulk;
@@ -84,6 +87,20 @@ public class CatalogController {
     @PreAuthorize("hasAnyAuthority('PRODUCTOS_VER','INVENTARIO_VER','POS_VENDER')")
     public ProductDto byBarcode(@PathVariable String code) {
         return catalog.byBarcode(code);
+    }
+
+    /** Siguiente código de barras interno libre (para productos sin código de fábrica). */
+    @GetMapping("/products/internal-barcode/next")
+    @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
+    public InternalBarcodeService.NextCode nextInternalBarcode() {
+        return internalCodes.next();
+    }
+
+    /** Da código interno a los productos elegidos que no tengan ninguno. */
+    @PostMapping("/products/internal-barcodes")
+    @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
+    public InternalBarcodeService.AssignResult assignInternalBarcodes(@RequestBody InternalBarcodeService.AssignRequest r) {
+        return internalCodes.assign(r);
     }
 
     @PostMapping("/products")

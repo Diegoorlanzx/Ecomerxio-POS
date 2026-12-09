@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Field, Modal } from '../../components/ui'
 import { UNIT_LABELS, UNIT_SHORT, type PosProduct } from '../../lib/posTypes'
 import { money } from '../../lib/format'
+import { loadScaleConfig } from '../../lib/scale'
 
 /**
  * Venta por medida (ferretería, fruver sin báscula, agro): al tocar un producto por metro, kilo, litro o libra la caja pide
@@ -27,6 +28,24 @@ export default function MeasureModal({
   const ok = n > 0 && n < 100000
   const unit = UNIT_LABELS[product.unit]?.toLowerCase() ?? product.unit.toLowerCase()
   const short = UNIT_SHORT[product.unit] ?? ''
+  const doWeigh = useCallback(async () => {
+    if (!weigh) return
+    setWeighing(true)
+    try {
+      setQ(String(Math.round((await weigh()) * 1000) / 1000).replace('.', ','))
+    } catch {
+      // Sin cable o sin peso: se escribe a mano (el botón de báscula de la caja muestra el motivo).
+    } finally {
+      setWeighing(false)
+    }
+  }, [weigh])
+  // Con una báscula ya conectada antes, pesa apenas se abre (al escanear el tomate de la hoja de códigos).
+  const autoWeighed = useRef(false)
+  useEffect(() => {
+    if (autoWeighed.current || !weigh || !loadScaleConfig()) return
+    autoWeighed.current = true
+    void doWeigh()
+  }, [weigh, doWeigh])
   const quick = product.unit === 'METRO' ? [0.5, 1, 2, 5, 10] : product.unit === 'GRAMO' || product.unit === 'MILILITRO' ? [100, 250, 500, 1000] : [0.25, 0.5, 1, 2]
 
   return (
@@ -58,19 +77,10 @@ export default function MeasureModal({
             <button
               type="button"
               disabled={weighing}
-              onClick={async () => {
-                setWeighing(true)
-                try {
-                  setQ(String(Math.round((await weigh()) * 1000) / 1000).replace('.', ','))
-                } catch {
-                  // Sin cable o sin peso: se escribe a mano (el botón de báscula de la caja muestra el motivo).
-                } finally {
-                  setWeighing(false)
-                }
-              }}
+              onClick={() => void doWeigh()}
               className="h-10 rounded-lg bg-primary-soft px-3 text-sm font-semibold text-primary-active"
             >
-              Pesar
+              {weighing ? 'Pesando…' : 'Pesar'}
             </button>
           )}
         </div>

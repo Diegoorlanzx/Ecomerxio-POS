@@ -126,6 +126,10 @@ public final class CatalogRepos {
 
         @Query("select p from Presentation p where p.tenantId = ?1 and p.barcode = ?2")
         Optional<Presentation> findByBarcode(Long tenantId, String barcode);
+
+        /** Mayor código interno de la tienda (EAN-13 que empieza por el prefijo dado). */
+        @Query(value = "select max(barcode) from product_presentations where tenant_id = ?1 and barcode like ?2 and length(barcode) = 13", nativeQuery = true)
+        String maxBarcodeLike(Long tenantId, String pattern);
     }
 
     public interface PriceHistoryRepository extends JpaRepository<PriceHistory, Long> {
