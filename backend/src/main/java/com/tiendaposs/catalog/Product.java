@@ -47,6 +47,10 @@ public class Product {
     /** Comisión propia del servicio; null = la del profesional. */
     public BigDecimal commissionPct;
     public Long parentId;
+    /** Vino del catálogo maestro: PENDIENTE (la tienda debe revisarlo) o REVISADO; null = lo creó la tienda. */
+    public String catalogReview;
+    /** Código de barras puesto por la tienda en la Hoja de códigos (no trae código de fábrica): se puede cambiar ahí. */
+    public boolean customBarcode;
     /** "M / Rojo" en una variante. */
     public String variantLabel;
     /** JSON {"Talla":"M","Color":"Rojo"} en una variante. */

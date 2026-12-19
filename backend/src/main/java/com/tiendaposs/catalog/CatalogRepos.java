@@ -41,6 +41,7 @@ public final class CatalogRepos {
                 select p from Product p where p.tenantId = :tenantId
                   and (:allCategories = true or p.categoryId in :categoryIds)
                   and (:status is null or p.status = :status)
+                  and (:review is null or p.catalogReview = :review)
                   and (:pre is null or concat(' ', cast(function('translate', lower(p.name), 'áéíóúüñ-/', 'aeiouun  ') as String)) like :word or concat(' ', cast(function('translate', lower(coalesce(p.brand, '')), 'áéíóúüñ-/', 'aeiouun  ') as String)) like :word
                        or lower(p.sku) like :pre
                        or (:mid is not null and (cast(function('translate', lower(p.name), 'áéíóúüñ-/', 'aeiouun  ') as String) like :mid or cast(function('translate', lower(coalesce(p.brand, '')), 'áéíóúüñ-/', 'aeiouun  ') as String) like :mid or lower(p.sku) like :mid))
@@ -53,7 +54,7 @@ public final class CatalogRepos {
                 order by case when :pre is null then 0 when cast(function('translate', lower(p.name), 'áéíóúüñ-/', 'aeiouun  ') as String) like :pre then 0 when concat(' ', cast(function('translate', lower(p.name), 'áéíóúüñ-/', 'aeiouun  ') as String)) like :word then 1 else 2 end
                 """)
         Page<Product> search(Long tenantId, boolean allCategories, Collection<Long> categoryIds, String status, String pre, String word,
-                             String mid, String code, String level, Pageable pageable);
+                             String mid, String code, String level, String review, Pageable pageable);
 
         List<Product> findByParentIdOrderByIdAsc(Long parentId);
 

@@ -14,7 +14,7 @@ import { StarterPacksModal } from './StarterPacksModal'
 import { syncMasterSnapshot } from '../../lib/masterCatalog'
 import { ComboModal, SerialsModal, VariantsModal } from './AdvancedProductDialogs'
 
-type Filter = '' | 'BAJO' | 'AGOTADO' | 'EXCESO' | 'DISCONTINUED'
+type Filter = '' | 'BAJO' | 'AGOTADO' | 'EXCESO' | 'DISCONTINUED' | 'CATALOGO'
 
 const STOCK_CHIP: Record<string, { tone: 'danger' | 'warning' | 'success' | 'primary'; label: (p: ProductDto) => string; bar: string }> = {
   AGOTADO: { tone: 'danger', label: () => 'Agotado', bar: 'bg-danger' },
@@ -31,7 +31,7 @@ export default function InventoryPage() {
   const [categoryId, setCategoryId] = useState<number | null>(null)
   const [page, setPage] = useState(0)
   const [data, setData] = useState<Page<ProductDto> | null>(null)
-  const [counts, setCounts] = useState({ total: 0, low: 0, out: 0, excess: 0, discontinued: 0, value: 0 as number | null })
+  const [counts, setCounts] = useState({ total: 0, low: 0, out: 0, excess: 0, discontinued: 0, catalog: 0, value: 0 as number | null })
   // Lo que sigue en bodega de productos descontinuados: plata quieta que no entra en el valorizado.
   const [stillDisc, setStillDisc] = useState({ value: 0, count: 0 })
   const [categories, setCategories] = useState<Category[]>([])
@@ -61,12 +61,13 @@ export default function InventoryPage() {
     setSettings(st)
     // Contadores de las tarjetas (consultas livianas por estado).
     const get = (extra: string) => api<Page<ProductDto>>(`/products?size=1&level=TOP${extra}`).then((r) => r.total)
-    const [total, low, out, excess, disc] = await Promise.all([
+    const [total, low, out, excess, disc, catalog] = await Promise.all([
       get('&status=ACTIVE'),
       get('&status=ACTIVE&stock=BAJO'),
       get('&status=ACTIVE&stock=AGOTADO'),
       get('&status=ACTIVE&stock=EXCESO'),
       get('&status=DISCONTINUED'),
+      get('&review=PENDIENTE'),
     ])
     let value: number | null = null
     if (seeCosts) {
@@ -75,7 +76,7 @@ export default function InventoryPage() {
       value = v ? Number(v.active) : null
       setStillDisc({ value: v ? Number(v.discontinued) : 0, count: v?.discontinuedWithStock ?? 0 })
     }
-    setCounts({ total, low, out, excess, discontinued: disc, value })
+    setCounts({ total, low, out, excess, discontinued: disc, catalog, value })
   }, [seeCosts])
 
   const load = useCallback(async () => {
@@ -83,6 +84,8 @@ export default function InventoryPage() {
     if (q.trim()) params.set('q', q.trim())
     if (categoryId) params.set('categoryId', String(categoryId))
     if (filter === 'DISCONTINUED') params.set('status', 'DISCONTINUED')
+    // Del catálogo por revisar: activos y descontinuados (los paquetes sin precio quedan descontinuados).
+    else if (filter === 'CATALOGO') params.set('review', 'PENDIENTE')
     else if (filter) {
       params.set('status', 'ACTIVE')
       params.set('stock', filter)
@@ -139,7 +142,22 @@ export default function InventoryPage() {
     { value: 'AGOTADO', label: 'Agotados', count: counts.out, tone: 'bg-danger-soft text-danger-ink' },
     { value: 'EXCESO', label: 'Exceso', count: counts.excess, tone: 'bg-primary-soft text-primary-active' },
     { value: 'DISCONTINUED', label: 'Descontinuados', count: counts.discontinued, tone: 'bg-line-soft text-muted' },
+    // Solo aparece si hay productos del catálogo sin revisar (o si el filtro está puesto).
+    ...(counts.catalog > 0 || filter === 'CATALOGO'
+      ? [{ value: 'CATALOGO' as Filter, label: 'Del catálogo por revisar', count: counts.catalog, tone: 'bg-warning-soft text-warning-ink' }]
+      : []),
   ]
+
+  // Selecciona todos los productos del catálogo por revisar (no solo los de esta página).
+  async function selectAllCatalog() {
+    const ids: number[] = []
+    for (let pg = 0; pg < 50; pg++) {
+      const r = await api<Page<ProductDto>>(`/products?review=PENDIENTE&level=TOP&size=100&page=${pg}`)
+      ids.push(...r.items.map((p) => p.id))
+      if (pg + 1 >= r.pages) break
+    }
+    setSelected(new Set(ids))
+  }
 
   return (
     <div className="space-y-4">
@@ -246,6 +264,22 @@ export default function InventoryPage() {
         ))}
       </div>
 
+      {filter === 'CATALOGO' && (
+        <Banner tone="warning">
+          <div className="space-y-2">
+            <p>
+              Estos productos los llenó el catálogo de productos (nombre, marca y categoría). Revisa que estén como los vendes: corrige lo
+              necesario y, al guardarlos, salen de esta lista. Si ya están bien, selecciónalos y usa <b>Cambio masivo → Marcar como revisados</b>.
+            </p>
+            {canEdit && counts.catalog > 0 && (
+              <Button size="sm" variant="secondary" icon="select_all" onClick={() => void selectAllCatalog()}>
+                Seleccionar los {counts.catalog}
+              </Button>
+            )}
+          </div>
+        </Banner>
+      )}
+
       {selected.size > 0 && (
         <div className="sticky top-16 z-20 flex items-center gap-2 rounded-2xl bg-navy px-4 py-3 text-white shadow-tier3">
           <span className="flex-1 text-sm font-semibold">{selected.size} seleccionados</span>
@@ -328,6 +362,13 @@ export default function InventoryPage() {
                       {base?.barcode && <span className="num">EAN {base.barcode}</span>}
                       {p.categoryName && <span>· {p.categoryName}</span>}
                     </div>
+                    {p.catalogReview === 'PENDIENTE' && (
+                      <div className="mt-1">
+                        <Chip tone="warning" icon="fact_check">
+                          Del catálogo · por revisar
+                        </Chip>
+                      </div>
+                    )}
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {parent ? (
                         <Chip tone={chip.tone} icon="style">

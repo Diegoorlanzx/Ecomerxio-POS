@@ -4,6 +4,7 @@ import com.tiendaposs.audit.AuditService;
 import com.tiendaposs.catalog.CatalogRepos.*;
 import com.tiendaposs.common.ApiException;
 import com.tiendaposs.tenant.TenantContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,16 +24,33 @@ public class InternalBarcodeService {
     private final PresentationRepository presentations;
     private final ProductRepository products;
     private final AuditService audit;
+    private final JdbcTemplate jdbc;
 
-    public InternalBarcodeService(PresentationRepository presentations, ProductRepository products, AuditService audit) {
+    public InternalBarcodeService(PresentationRepository presentations, ProductRepository products, AuditService audit, JdbcTemplate jdbc) {
         this.presentations = presentations;
         this.products = products;
         this.audit = audit;
+        this.jdbc = jdbc;
     }
 
     public record NextCode(String code) {}
 
-    public record AssignRequest(List<Long> productIds) {}
+    /** Un producto y el código que la tienda le quiere poner; sin código = el POS genera uno interno. */
+    public record Item(Long productId, String code) {}
+
+    /** {@code productIds}: generar código a todos (forma anterior). {@code items}: código propio o generado por producto. */
+    public record AssignRequest(List<Long> productIds, List<Item> items) {}
+
+    public record CheckRequest(List<Item> items) {}
+
+    /** Un código que no se puede usar, con el motivo. */
+    public record Conflict(Long productId, String code, String message) {}
+
+    public record CheckResult(List<Conflict> conflicts) {}
+
+    public record CustomCodes(List<Long> productIds) {}
+
+    public record ChangeRequest(String code) {}
 
     public record Assigned(Long productId, String name, String code) {}
 
@@ -66,17 +84,113 @@ public class InternalBarcodeService {
         return code;
     }
 
-    /** Da código interno a la presentación base de cada producto que no tenga ninguno. */
+    /** Productos con código propio de la tienda (los que se manejan en la Hoja de códigos). */
+    @Transactional(readOnly = true)
+    public CustomCodes customCodes() {
+        Long t = TenantContext.require();
+        return new CustomCodes(jdbc.queryForList("""
+                SELECT p.id FROM products p
+                WHERE p.tenant_id = ? AND (p.custom_barcode OR EXISTS (
+                    SELECT 1 FROM product_presentations pp WHERE pp.product_id = p.id AND pp.is_base AND pp.barcode ~ '^299[0-9]{10}$'))""",
+                Long.class, t));
+    }
+
+    private boolean isCustom(Product p, Presentation base) {
+        return p.customBarcode || (base != null && base.barcode != null && base.barcode.matches("299\\d{10}"));
+    }
+
+    /** Cambia el código propio de un producto. Los de código de fábrica no se tocan aquí (se cambian en su ficha). */
+    @Transactional
+    public Assigned change(Long productId, ChangeRequest r) {
+        Long t = TenantContext.require();
+        Product p = products.findByIdAndTenantId(productId, t).orElseThrow(() -> ApiException.notFound("Producto no encontrado"));
+        Presentation base = presentations.findByProductIdOrderBySortOrderAscIdAsc(p.id).stream().filter(x -> x.isBase).findFirst()
+                .orElseThrow(() -> ApiException.badRequest("El producto no tiene presentación principal"));
+        if (base.barcode != null && !base.barcode.isBlank() && !isCustom(p, base)) {
+            throw ApiException.badRequest("Este producto tiene código de fábrica: no se cambia en la Hoja de códigos.");
+        }
+        String code = clean(r == null ? null : r.code());
+        if (code == null) throw ApiException.field("code", "escribe el código");
+        String why = codeProblem(t, p.id, code);
+        if (why != null) throw ApiException.field("code", why);
+        String old = base.barcode;
+        base.barcode = code;
+        presentations.saveAndFlush(base);
+        p.customBarcode = true;
+        products.save(p);
+        audit.log("CODIGO_PROPIO_CAMBIADO", "PRODUCT", p.id, "Cambió el código de " + p.name + ": " + (old == null ? "sin código" : old) + " → " + code);
+        return new Assigned(p.id, p.name, code);
+    }
+
+    /** Revisa los códigos que la tienda escribió, sin guardar nada (para avisar antes de guardar). */
+    @Transactional(readOnly = true)
+    public CheckResult check(CheckRequest r) {
+        Long t = TenantContext.require();
+        return new CheckResult(conflicts(t, r == null || r.items() == null ? List.of() : r.items()));
+    }
+
+    private List<Conflict> conflicts(Long t, List<Item> items) {
+        List<Conflict> out = new ArrayList<>();
+        Map<String, Long> seen = new HashMap<>();
+        for (Item it : items) {
+            String code = clean(it.code());
+            if (code == null) continue;
+            String why = codeProblem(t, it.productId(), code);
+            Long other = seen.putIfAbsent(code.toLowerCase(), it.productId());
+            if (why == null && other != null && !other.equals(it.productId())) why = "Está repetido en la lista";
+            if (why != null) out.add(new Conflict(it.productId(), code, why));
+        }
+        return out;
+    }
+
+    /** Por qué no sirve este código para este producto; null si sirve. */
+    private String codeProblem(Long t, Long productId, String code) {
+        if (!code.matches("[A-Za-z0-9-]{3,30}")) return "Usa entre 3 y 30 letras o números, sin espacios";
+        if (code.matches("\\d{13}") && check(code.substring(0, 12)) != code.charAt(12) - '0') {
+            return "El último dígito no corresponde a un código de barras de 13 dígitos: revisa que esté bien escrito";
+        }
+        Optional<Presentation> used = presentations.findByBarcode(t, code);
+        if (used.isPresent() && !used.get().productId.equals(productId)) return "Ya lo usa «" + nameOf(used.get().productId) + "»";
+        Optional<Product> bySku = products.findBySku(t, code);
+        if (bySku.isPresent() && !bySku.get().id.equals(productId)) return "Es el código (SKU) de «" + bySku.get().name + "»";
+        return null;
+    }
+
+    private String nameOf(Long productId) {
+        return products.findById(productId).map(p -> p.name).orElse("otro producto");
+    }
+
+    private static String clean(String code) {
+        return code == null || code.isBlank() ? null : code.trim();
+    }
+
+    /**
+     * Da código a la presentación base de cada producto que no tenga ninguno: el que la tienda escribió (si está libre)
+     * o uno interno generado. Si algún código escrito no sirve, no se guarda nada. Nunca cambia un código que ya existe.
+     */
     @Transactional
     public AssignResult assign(AssignRequest r) {
         Long t = TenantContext.require();
-        if (r == null || r.productIds() == null || r.productIds().isEmpty()) throw ApiException.badRequest("Elige al menos un producto");
-        if (r.productIds().size() > 1000) throw ApiException.badRequest("Máximo 1.000 productos a la vez");
+        List<Item> items = r == null ? List.of()
+                : r.items() != null ? r.items()
+                : r.productIds() == null ? List.of() : r.productIds().stream().map(id -> new Item(id, null)).toList();
+        if (items.isEmpty()) throw ApiException.badRequest("Elige al menos un producto");
+        if (items.size() > 1000) throw ApiException.badRequest("Máximo 1.000 productos a la vez");
+        List<Conflict> bad = conflicts(t, items);
+        if (!bad.isEmpty()) {
+            Conflict c = bad.get(0);
+            throw ApiException.badRequest((bad.size() == 1 ? "Un código no se puede usar" : bad.size() + " códigos no se pueden usar")
+                    + ": " + c.code() + " — " + c.message() + ". No se guardó ningún código.");
+        }
+        // Primero los escritos por la tienda (así los generados nunca los toman), luego los automáticos.
+        List<Item> ordered = new ArrayList<>(items.stream().filter(i -> clean(i.code()) != null).toList());
+        ordered.addAll(items.stream().filter(i -> clean(i.code()) == null).toList());
         List<Assigned> out = new ArrayList<>();
-        int skipped = 0;
+        Set<Long> done = new HashSet<>();
+        int skipped = 0, own = 0;
         long seq = 0;
-        for (Long id : new LinkedHashSet<>(r.productIds())) {
-            Product p = products.findByIdAndTenantId(id, t).orElse(null);
+        for (Item it : ordered) {
+            Product p = it.productId() == null || !done.add(it.productId()) ? null : products.findByIdAndTenantId(it.productId(), t).orElse(null);
             if (p == null || "PADRE".equals(p.productType)) {
                 skipped++;
                 continue;
@@ -88,14 +202,22 @@ public class InternalBarcodeService {
                 skipped++;
                 continue;
             }
-            String code = nextFrom(t, seq);
-            seq = Long.parseLong(code.substring(3, 12)) + 1;
+            String code = clean(it.code());
+            if (code != null) {
+                own++;
+            } else {
+                code = nextFrom(t, seq);
+                seq = Long.parseLong(code.substring(3, 12)) + 1;
+            }
             base.barcode = code;
             presentations.saveAndFlush(base);
+            p.customBarcode = true;
+            products.save(p);
             out.add(new Assigned(p.id, p.name, code));
         }
         if (!out.isEmpty()) {
-            audit.log("CODIGOS_INTERNOS", "PRODUCT", null, "Generó " + out.size() + " códigos de barras internos");
+            audit.log("CODIGOS_INTERNOS", "PRODUCT", null, "Puso código de barras a " + out.size() + " productos ("
+                    + own + " escritos por la tienda, " + (out.size() - own) + " generados)");
         }
         return new AssignResult(out.size(), skipped, out);
     }

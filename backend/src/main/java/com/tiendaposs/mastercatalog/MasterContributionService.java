@@ -73,6 +73,8 @@ public class MasterContributionService {
                 master = m.get(0);
                 // Una tienda colombiana lo creó: se vende en Colombia.
                 jdbc.update("UPDATE master_products SET uses = uses + 1, in_colombia = true WHERE id = ?", r.masterId());
+                // Lo llenó el catálogo: queda en "Del catálogo, por revisar" en Inventario hasta que la tienda lo revise.
+                jdbc.update("UPDATE products SET catalog_review = 'PENDIENTE' WHERE id = ? AND tenant_id = ? AND catalog_review IS NULL", r.productId(), t);
             }
         }
         if (!shares(t)) return new CreatedResult(event, null);

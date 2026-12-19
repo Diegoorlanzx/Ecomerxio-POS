@@ -77,6 +77,8 @@ export interface ProductDto {
   icaCode?: string | null
   adultsOnly?: boolean
   membershipDays?: number | null
+  /** Vino del catálogo de productos: PENDIENTE = la tienda aún no lo revisa; REVISADO; sin valor = lo creó la tienda. */
+  catalogReview?: 'PENDIENTE' | 'REVISADO' | null
 }
 
 /** SIMPLE, PADRE (agrupa variantes), VARIANTE (talla/color de un padre) o COMBO (descuenta sus componentes). */

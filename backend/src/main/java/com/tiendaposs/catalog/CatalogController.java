@@ -22,10 +22,12 @@ public class CatalogController {
     private final ProductBulkService bulk;
     private final AdvancedCatalogService advanced;
     private final InternalBarcodeService internalCodes;
+    private final CategoryBulkService categoryBulk;
 
     public CatalogController(CatalogService catalog, ProductCsvService csv, ProductBulkService bulk, AdvancedCatalogService advanced,
-                             InternalBarcodeService internalCodes) {
+                             InternalBarcodeService internalCodes, CategoryBulkService categoryBulk) {
         this.catalog = catalog;
+        this.categoryBulk = categoryBulk;
         this.internalCodes = internalCodes;
         this.advanced = advanced;
         this.csv = csv;
@@ -51,6 +53,12 @@ public class CatalogController {
         return catalog.saveCategory(id, r);
     }
 
+    @PostMapping("/categories/bulk")
+    @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
+    public CategoryBulkService.Result bulkCategories(@Valid @RequestBody CategoryBulkService.Request r) {
+        return categoryBulk.apply(r);
+    }
+
     @DeleteMapping("/categories/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
@@ -66,9 +74,10 @@ public class CatalogController {
                                         @RequestParam(required = false) String stock,
                                         @RequestParam(required = false) String sort,
                                         @RequestParam(required = false) String level,
+                                        @RequestParam(required = false) String review,
                                         @RequestParam(defaultValue = "0") int page,
                                         @RequestParam(defaultValue = "50") int size) {
-        return catalog.search(q, categoryId, status, stock, level, Math.max(page, 0), Math.min(Math.max(size, 1), 100), sort);
+        return catalog.search(q, categoryId, status, stock, level, review, Math.max(page, 0), Math.min(Math.max(size, 1), 100), sort);
     }
 
     @GetMapping("/products/stock-value")
@@ -103,6 +112,27 @@ public class CatalogController {
         return internalCodes.assign(r);
     }
 
+    /** Productos con código propio de la tienda (los que maneja la Hoja de códigos). */
+    @GetMapping("/products/custom-codes")
+    @PreAuthorize("hasAnyAuthority('PRODUCTOS_VER','INVENTARIO_VER')")
+    public InternalBarcodeService.CustomCodes customCodes() {
+        return internalCodes.customCodes();
+    }
+
+    /** Cambia el código propio de un producto (nunca uno de fábrica). */
+    @PutMapping("/products/{id}/custom-code")
+    @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
+    public InternalBarcodeService.Assigned changeCustomCode(@PathVariable Long id, @RequestBody InternalBarcodeService.ChangeRequest r) {
+        return internalCodes.change(id, r);
+    }
+
+    /** Revisa los códigos que la tienda escribió (en uso, repetidos, mal escritos) sin guardar nada. */
+    @PostMapping("/products/internal-barcodes/check")
+    @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
+    public InternalBarcodeService.CheckResult checkInternalBarcodes(@RequestBody InternalBarcodeService.CheckRequest r) {
+        return internalCodes.check(r);
+    }
+
     @PostMapping("/products")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
@@ -113,7 +143,7 @@ public class CatalogController {
     @PutMapping("/products/{id}")
     @PreAuthorize("hasAuthority('PRODUCTOS_EDITAR')")
     public ProductDto update(@PathVariable Long id, @Valid @RequestBody ProductRequest r) {
-        return catalog.update(id, r);
+        return catalog.updateByUser(id, r);
     }
 
     @PostMapping("/products/{id}/status")

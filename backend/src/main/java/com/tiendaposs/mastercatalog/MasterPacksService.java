@@ -127,6 +127,7 @@ public class MasterPacksService {
                 BigDecimal price = it.price() == null || it.price().signum() < 0 ? BigDecimal.ZERO : it.price();
                 ProductDto dto = create(m, categoryId, price, true);
                 if (dto == null) dto = create(m, categoryId, price, false); // el código corto ya lo usa otro producto
+                catalog.markFromCatalog(dto.id());
                 jdbc.update("UPDATE master_products SET uses = uses + 1 WHERE id = ?", m.id());
                 if (price.signum() == 0) {
                     catalog.setStatus(dto.id(), "DISCONTINUED");

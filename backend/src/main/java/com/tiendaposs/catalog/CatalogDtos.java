@@ -40,7 +40,8 @@ public final class CatalogDtos {
                              /** Droguería: registro INVIMA, principio activo, fórmula y control especial. */
                              String invimaCode, String activeIngredient, boolean requiresPrescription, boolean controlled,
                              /** Agro: registro ICA. Licorera/tienda: solo para mayores de edad. */ String icaCode, boolean adultsOnly,
-                             /** Gimnasio: días de membresía que da al venderse. */ Integer membershipDays) {
+                             /** Gimnasio: días de membresía que da al venderse. */ Integer membershipDays,
+                             /** Vino del catálogo maestro: PENDIENTE o REVISADO; null = lo creó la tienda. */ String catalogReview) {
     }
 
     public record VariantOption(@NotBlank @Size(max = 30, message = "máximo 30 caracteres") String name,
@@ -166,7 +167,7 @@ public final class CatalogDtos {
 
     public record BulkRequest(
             @NotNull @Size(min = 1, message = "elige al menos un producto") List<Long> productIds,
-            @NotBlank @Pattern(regexp = "PRECIO_PORCENTAJE|PRECIO_FIJO|STOCK_MINIMO|STOCK_MAXIMO|CATEGORIA|ESTADO|IMPUESTO|UNIDAD", message = "acción no válida") String action,
+            @NotBlank @Pattern(regexp = "PRECIO_PORCENTAJE|PRECIO_FIJO|STOCK_MINIMO|STOCK_MAXIMO|CATEGORIA|ESTADO|IMPUESTO|UNIDAD|REVISADO", message = "acción no válida") String action,
             BigDecimal value,
             Integer roundTo,
             Long categoryId,

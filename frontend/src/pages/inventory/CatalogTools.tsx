@@ -111,7 +111,14 @@ export function CategoriesModal({ categories, onClose, onChanged }: { categories
   const [parentId, setParentId] = useState('')
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
+  // Varias a la vez: elegir, y luego pasarlas a principales, unirlas en una o borrar las vacías.
+  const [picked, setPicked] = useState<Set<number>>(new Set())
+  const [bulkAction, setBulkAction] = useState<'' | 'PRINCIPAL' | 'UNIR' | 'ELIMINAR'>('')
+  const [targetId, setTargetId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [skipped, setSkipped] = useState<string[]>([])
   const parents = categories.filter((c) => !c.parentId)
+  const subs = categories.filter((c) => c.parentId)
 
   function edit(c: Category | null) {
     setEditing(c)
@@ -149,12 +156,48 @@ export function CategoriesModal({ categories, onClose, onChanged }: { categories
     }
   }
 
+  async function runBulk(action: 'PRINCIPAL' | 'UNIR' | 'ELIMINAR', ids: number[]) {
+    setBusy(true)
+    setError('')
+    setSkipped([])
+    try {
+      const r = await api<{ changed: number; moved: number; skipped: string[] }>('/categories/bulk', {
+        body: { categoryIds: ids, action, targetId: action === 'UNIR' ? Number(targetId) : undefined },
+      })
+      const one = r.changed === 1
+      const label =
+        action === 'PRINCIPAL' ? (one ? 'pasó a principal' : 'pasaron a principales') : action === 'UNIR' ? (one ? 'se unió' : 'se unieron') : one ? 'se eliminó' : 'se eliminaron'
+      toast(`${r.changed} ${one ? 'categoría' : 'categorías'} ${label}${r.moved ? ` · ${r.moved} ${r.moved === 1 ? 'producto movido' : 'productos movidos'}` : ''}`)
+      setSkipped(r.skipped ?? [])
+      setPicked(new Set())
+      setBulkAction('')
+      setTargetId('')
+      onChanged()
+    } catch (e) {
+      setError(e instanceof ApiError ? Object.values(e.fields)[0] ?? e.message : 'No se pudo aplicar')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function toggle(id: number) {
+    setPicked((s) => {
+      const n = new Set(s)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
+  }
+
+  const pickedList = [...picked]
+  const canApply = bulkAction !== '' && pickedList.length > 0 && (bulkAction !== 'UNIR' || !!targetId)
+
   return (
-    <Modal open onClose={onClose} title="Categorías">
+    <Modal open onClose={onClose} title="Categorías" wide>
       <div className="space-y-4">
         <div className="space-y-3 rounded-xl border border-line p-3">
           <div className="text-sm font-semibold">{editing ? `Editar ${editing.name}` : 'Nueva categoría'}</div>
-          {error && <Banner>{error}</Banner>}
+          {error && !picked.size && <Banner>{error}</Banner>}
           <Field label="Nombre" value={name} onChange={(e) => setName(e.target.value)} error={fields.name} />
           <SelectField label="Dentro de (para subcategoría)" value={parentId} onChange={(e) => setParentId(e.target.value)} error={fields.parentId}>
             <option value="">Ninguna (categoría principal)</option>
@@ -177,15 +220,94 @@ export function CategoriesModal({ categories, onClose, onChanged }: { categories
             </Button>
           </div>
         </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-muted">Elige varias con la casilla para cambiarlas juntas.</span>
+          <span className="flex-1" />
+          {subs.length > 0 && (
+            <button type="button" className="font-semibold text-primary" onClick={() => setPicked(new Set(subs.map((c) => c.id)))}>
+              Elegir todas las subcategorías ({subs.length})
+            </button>
+          )}
+          {picked.size > 0 && (
+            <button type="button" className="font-semibold text-muted" onClick={() => setPicked(new Set())}>
+              Quitar selección
+            </button>
+          )}
+        </div>
+
+        {picked.size > 0 && (
+          <div className="space-y-3 rounded-xl border border-primary/30 bg-primary-tint/40 p-3">
+            <div className="text-sm font-semibold">
+              {picked.size} {picked.size === 1 ? 'categoría elegida' : 'categorías elegidas'}
+            </div>
+            {error && <Banner>{error}</Banner>}
+            <SelectField label="¿Qué hacer con ellas?" value={bulkAction} onChange={(e) => setBulkAction(e.target.value as typeof bulkAction)}>
+              <option value="">Elige una acción</option>
+              <option value="PRINCIPAL">Convertirlas en categorías principales</option>
+              <option value="UNIR">Unirlas en una sola (mover sus productos)</option>
+              <option value="ELIMINAR">Eliminarlas (solo las que están vacías)</option>
+            </SelectField>
+            {bulkAction === 'PRINCIPAL' && (
+              <p className="text-xs text-muted">Las subcategorías quedan como categorías principales con sus productos. Si ya existe una principal con el mismo nombre, se juntan en ella.</p>
+            )}
+            {bulkAction === 'UNIR' && (
+              <>
+                <SelectField label="Unirlas en" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+                  <option value="">Elige la categoría que queda</option>
+                  {parents.map((p) => (
+                    <optgroup key={p.id} label={p.name}>
+                      <option value={p.id}>{p.name}</option>
+                      {categories
+                        .filter((c) => c.parentId === p.id)
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {p.name} › {c.name}
+                          </option>
+                        ))}
+                    </optgroup>
+                  ))}
+                </SelectField>
+                <p className="text-xs text-muted">Los productos de las elegidas (y de sus subcategorías) pasan a esa categoría, y las elegidas se borran.</p>
+              </>
+            )}
+            {bulkAction === 'ELIMINAR' && <p className="text-xs text-muted">Las que tienen productos o subcategorías no se borran: primero únelas en otra.</p>}
+            <Button className="w-full" disabled={!canApply} loading={busy} onClick={() => bulkAction && void runBulk(bulkAction, pickedList)}>
+              Aplicar
+            </Button>
+          </div>
+        )}
+        {skipped.length > 0 && (
+          <Banner tone="warning">
+            <div>
+              No se cambiaron:
+              <ul className="mt-1 list-disc pl-5">
+                {skipped.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ul>
+            </div>
+          </Banner>
+        )}
+
         <div className="divide-y divide-line-soft rounded-xl border border-line">
           {parents.length === 0 && <p className="p-4 text-sm text-muted">Aún no hay categorías.</p>}
           {parents.map((p) => (
             <div key={p.id}>
-              <CatRow c={p} onEdit={() => edit(p)} onDelete={() => remove(p)} />
+              <CatRow c={p} picked={picked.has(p.id)} onPick={() => toggle(p.id)} onEdit={() => edit(p)} onDelete={() => remove(p)} />
               {categories
                 .filter((c) => c.parentId === p.id)
                 .map((c) => (
-                  <CatRow key={c.id} c={c} sub onEdit={() => edit(c)} onDelete={() => remove(c)} />
+                  <CatRow
+                    key={c.id}
+                    c={c}
+                    sub
+                    picked={picked.has(c.id)}
+                    onPick={() => toggle(c.id)}
+                    onEdit={() => edit(c)}
+                    onDelete={() => remove(c)}
+                    onPromote={busy ? undefined : () => void runBulk('PRINCIPAL', [c.id])}
+                  />
                 ))}
             </div>
           ))}
@@ -195,12 +317,40 @@ export function CategoriesModal({ categories, onClose, onChanged }: { categories
   )
 }
 
-function CatRow({ c, sub, onEdit, onDelete }: { c: Category; sub?: boolean; onEdit: () => void; onDelete: () => void }) {
+function CatRow({
+  c,
+  sub,
+  picked,
+  onPick,
+  onEdit,
+  onDelete,
+  onPromote,
+}: {
+  c: Category
+  sub?: boolean
+  picked: boolean
+  onPick: () => void
+  onEdit: () => void
+  onDelete: () => void
+  onPromote?: () => void
+}) {
   return (
     <div className={`flex items-center gap-2 py-2 pr-2 ${sub ? 'pl-8' : 'pl-3'}`}>
+      <input type="checkbox" checked={picked} onChange={onPick} aria-label={`Elegir ${c.name}`} className="h-4 w-4 accent-primary" />
       {sub && <Icon name="subdirectory_arrow_right" className="text-[18px] text-muted" />}
       <span className="flex-1 text-sm font-medium">{c.name}</span>
       <span className="num text-xs text-muted">{c.productCount}</span>
+      {sub && onPromote && (
+        <button
+          onClick={onPromote}
+          aria-label={`Convertir ${c.name} en categoría principal`}
+          title="Convertir en categoría principal"
+          className="flex h-9 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-primary-tint"
+        >
+          <Icon name="north_west" className="text-[16px]" />
+          <span className="hidden sm:inline">Hacer principal</span>
+        </button>
+      )}
       <button onClick={onEdit} aria-label={`Editar ${c.name}`} className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-line-soft">
         <Icon name="edit" className="text-[18px]" />
       </button>
@@ -296,6 +446,7 @@ export function BulkModal({ ids, categories, onClose, onDone }: { ids: number[];
           <option value="CATEGORIA">Mover a una categoría</option>
           <option value="UNIDAD">Unidad de medida (unidad, kilo, litro…)</option>
           <option value="ESTADO">Activar o descontinuar</option>
+          <option value="REVISADO">Marcar como revisados (del catálogo)</option>
         </SelectField>
         {needsValue && (
           <Field
@@ -329,6 +480,9 @@ export function BulkModal({ ids, categories, onClose, onDone }: { ids: number[];
               </option>
             ))}
           </SelectField>
+        )}
+        {action === 'REVISADO' && (
+          <p className="text-sm text-muted">Salen del filtro «Del catálogo por revisar». No cambia nada más del producto.</p>
         )}
         {action === 'ESTADO' && (
           <SelectField label="Estado" value={status} onChange={(e) => setStatus(e.target.value)}>

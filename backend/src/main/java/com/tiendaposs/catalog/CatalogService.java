@@ -134,6 +134,12 @@ public class CatalogService {
 
     @Transactional(readOnly = true)
     public PageDto<ProductDto> search(String q, Long categoryId, String status, String stock, String level, int page, int size, String sort) {
+        return search(q, categoryId, status, stock, level, null, page, size, sort);
+    }
+
+    /** {@code review}: PENDIENTE = productos del catálogo maestro que la tienda aún no revisa. */
+    @Transactional(readOnly = true)
+    public PageDto<ProductDto> search(String q, Long categoryId, String status, String stock, String level, String review, int page, int size, String sort) {
         Long t = TenantContext.require();
         // Primero lo que empieza con lo escrito (el nombre o una de sus palabras); el texto en medio de una palabra
         // ("ma" en "gallina") solo cuenta desde 3 letras. El orden pone primero los nombres que empiezan así.
@@ -151,15 +157,16 @@ public class CatalogService {
         };
         boolean stockFilter = stock != null && !stock.isBlank();
         String lv = level == null || !Set.of("TOP", "ITEMS", "STOCK").contains(level) ? null : level;
+        String rv = review == null || !Set.of("PENDIENTE", "REVISADO").contains(review) ? null : review;
         if (stockFilter) {
             // El estado de stock es calculado: se filtra en memoria sobre el resultado (catálogos de tienda de barrio).
-            List<ProductDto> all = toDtos(products.search(t, categoryId == null, cats, blank(status), pre, word, mid, code, lv,
+            List<ProductDto> all = toDtos(products.search(t, categoryId == null, cats, blank(status), pre, word, mid, code, lv, rv,
                     PageRequest.of(0, 5000, s)).getContent()).stream().filter(p -> p.stockStatus().equals(stock)).toList();
             int from = Math.min(page * size, all.size());
             List<ProductDto> slice = all.subList(from, Math.min(from + size, all.size()));
             return new PageDto<>(slice, all.size(), page, (int) Math.ceil(all.size() / (double) size));
         }
-        Page<Product> res = products.search(t, categoryId == null, cats, blank(status), pre, word, mid, code, lv, PageRequest.of(page, size, s));
+        Page<Product> res = products.search(t, categoryId == null, cats, blank(status), pre, word, mid, code, lv, rv, PageRequest.of(page, size, s));
         return new PageDto<>(toDtos(res.getContent()), res.getTotalElements(), res.getNumber(), res.getTotalPages());
     }
 
@@ -233,6 +240,21 @@ public class CatalogService {
         return "DISCONTINUED".equals(o.status)
                 ? o.name + " (está descontinuado: búscalo en el filtro Descontinuados y actívalo)"
                 : o.name;
+    }
+
+    /** La tienda editó el producto en su formulario: si venía del catálogo maestro, queda revisado. */
+    @Transactional
+    public ProductDto updateByUser(Long id, ProductRequest r) {
+        Product p = findProduct(id);
+        if ("PENDIENTE".equals(p.catalogReview)) p.catalogReview = "REVISADO";
+        return update(id, r);
+    }
+
+    /** Marca como venido del catálogo maestro (pendiente de revisar por la tienda). */
+    @Transactional
+    public void markFromCatalog(Long id) {
+        Product p = findProduct(id);
+        if (p.catalogReview == null) p.catalogReview = "PENDIENTE";
     }
 
     @Transactional
@@ -563,7 +585,7 @@ public class CatalogService {
                     p.trackLots, p.createdAt, p.updatedAt, p.productType, p.parentId,
                     p.parentId == null ? null : parentNames.get(p.parentId), p.variantLabel, readValues(p.variantValues),
                     readOptions(p.variantOptions), p.trackSerials, p.warrantyMonths, p.plu, vs, cds, p.reserved, p.onlineVisible, p.taxClass,
-                    p.invimaCode, p.activeIngredient, p.requiresPrescription, p.controlled, p.icaCode, p.adultsOnly, p.membershipDays));
+                    p.invimaCode, p.activeIngredient, p.requiresPrescription, p.controlled, p.icaCode, p.adultsOnly, p.membershipDays, p.catalogReview));
         }
         return out;
     }

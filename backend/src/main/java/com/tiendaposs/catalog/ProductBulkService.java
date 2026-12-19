@@ -107,6 +107,10 @@ public class ProductBulkService {
                     p.unit = r.unit();
                     if ("PADRE".equals(p.productType)) catalog.syncChildren(p);
                 }
+                case "REVISADO" -> {
+                    if (!"PENDIENTE".equals(p.catalogReview)) continue;
+                    p.catalogReview = "REVISADO";
+                }
                 case "ESTADO" -> {
                     if (!"ACTIVE".equals(r.status()) && !"DISCONTINUED".equals(r.status())) throw ApiException.field("status", "estado no válido");
                     p.status = r.status();
@@ -150,7 +154,7 @@ public class ProductBulkService {
                 "PRECIO_FIJO", "fijó el precio en " + r.value(), "STOCK_MINIMO", "fijó stock mínimo " + r.value(),
                 "STOCK_MAXIMO", "fijó stock máximo " + r.value(), "IMPUESTO", "fijó impuesto " + r.value() + "%",
                 "CATEGORIA", "cambió la categoría", "ESTADO", "cambió el estado a " + r.status(),
-                "UNIDAD", "cambió la unidad de medida a " + r.unit());
+                "UNIDAD", "cambió la unidad de medida a " + r.unit(), "REVISADO", "marcó como revisados (catálogo)");
         return "Actualización masiva: " + labels.getOrDefault(r.action(), r.action()) + " en " + count
                 + (count == 1 ? " producto" : " productos") + (r.reason() == null ? "" : ". Motivo: " + r.reason());
     }
