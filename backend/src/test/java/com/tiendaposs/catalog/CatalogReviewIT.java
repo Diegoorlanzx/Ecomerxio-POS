@@ -67,6 +67,18 @@ class CatalogReviewIT extends AbstractIntegrationTest {
         JsonNode mine = api.get("/api/products/" + propio, owner).expect(200).json();
         assertThat(mine.has("catalogReview")).isFalse();
 
+        // Con categoría elegida, "por revisar" solo trae los de esa categoría (y de sus subcategorías).
+        long cat = list.get("items").get(0).get("categoryId").asLong();
+        assertThat(api.get("/api/products?review=PENDIENTE&categoryId=" + cat, owner).expect(200).json().get("total").asInt()).isEqualTo(3);
+        long otra = api.post("/api/categories", owner, Map.of("name", "Otra categoría")).expect(201).json().get("id").asLong();
+        assertThat(api.get("/api/products?review=PENDIENTE&categoryId=" + otra, owner).expect(200).json().get("total").asInt()).isZero();
+        JsonNode catDto = null;
+        for (JsonNode c : api.get("/api/categories", owner).expect(200).json()) if (c.get("id").asLong() == cat) catDto = c;
+        if (catDto != null && catDto.hasNonNull("parentId")) {
+            long parent = catDto.get("parentId").asLong();
+            assertThat(api.get("/api/products?review=PENDIENTE&categoryId=" + parent, owner).expect(200).json().get("total").asInt()).isEqualTo(3);
+        }
+
         // Editarlo en su formulario lo deja revisado.
         JsonNode first = list.get("items").get(0);
         JsonNode pres = first.get("presentations").get(0);

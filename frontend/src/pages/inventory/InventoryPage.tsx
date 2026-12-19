@@ -121,6 +121,28 @@ export default function InventoryPage() {
 
   const parents = useMemo(() => categories.filter((c) => !c.parentId), [categories])
 
+  // "Del catálogo por revisar" respeta la categoría y la búsqueda elegidas: cuántos hay ahí y cuáles se seleccionan.
+  const [catalogInView, setCatalogInView] = useState<number | null>(null)
+  useEffect(() => {
+    if (!categoryId && !q.trim()) {
+      setCatalogInView(null)
+      return
+    }
+    const p = new URLSearchParams({ size: '1', level: 'TOP', review: 'PENDIENTE' })
+    if (categoryId) p.set('categoryId', String(categoryId))
+    if (q.trim()) p.set('q', q.trim())
+    setCatalogInView(null)
+    const t = setTimeout(() => {
+      api<Page<ProductDto>>(`/products?${p}`)
+        .then((r) => setCatalogInView(r.total))
+        .catch(() => {})
+    }, q ? 250 : 0)
+    return () => clearTimeout(t)
+  }, [categoryId, q, counts.catalog])
+  // Mientras llega el conteo filtrado no se muestra el total de toda la tienda (sería un número equivocado).
+  const catalogCount = categoryId || q.trim() ? (catalogInView ?? 0) : counts.catalog
+  const categoryName = categoryId ? categories.find((c) => c.id === categoryId)?.name : undefined
+
   function toggleSelect(id: number) {
     setSelected((s) => {
       const n = new Set(s)
@@ -144,7 +166,7 @@ export default function InventoryPage() {
     { value: 'DISCONTINUED', label: 'Descontinuados', count: counts.discontinued, tone: 'bg-line-soft text-muted' },
     // Solo aparece si hay productos del catálogo sin revisar (o si el filtro está puesto).
     ...(counts.catalog > 0 || filter === 'CATALOGO'
-      ? [{ value: 'CATALOGO' as Filter, label: 'Del catálogo por revisar', count: counts.catalog, tone: 'bg-warning-soft text-warning-ink' }]
+      ? [{ value: 'CATALOGO' as Filter, label: 'Del catálogo por revisar', count: catalogCount, tone: 'bg-warning-soft text-warning-ink' }]
       : []),
   ]
 
@@ -152,7 +174,10 @@ export default function InventoryPage() {
   async function selectAllCatalog() {
     const ids: number[] = []
     for (let pg = 0; pg < 50; pg++) {
-      const r = await api<Page<ProductDto>>(`/products?review=PENDIENTE&level=TOP&size=100&page=${pg}`)
+      const p = new URLSearchParams({ review: 'PENDIENTE', level: 'TOP', size: '100', page: String(pg) })
+      if (categoryId) p.set('categoryId', String(categoryId))
+      if (q.trim()) p.set('q', q.trim())
+      const r = await api<Page<ProductDto>>(`/products?${p}`)
       ids.push(...r.items.map((p) => p.id))
       if (pg + 1 >= r.pages) break
     }
@@ -241,11 +266,19 @@ export default function InventoryPage() {
           className="h-12 w-full rounded-xl border border-line bg-card px-3 text-sm shadow-tier1 min-[420px]:w-auto min-[420px]:max-w-40 outline-none focus:border-primary"
         >
           <option value="">Categorías</option>
-          {parents.map((p) => (
+          {/* Con sus subcategorías: el catálogo dejó muchos productos en subcategorías ("Fruver › Frutas"). */}
+          {parents.flatMap((p) => [
             <option key={p.id} value={p.id}>
               {p.name}
-            </option>
-          ))}
+            </option>,
+            ...categories
+              .filter((c) => c.parentId === p.id)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {'\u00a0\u00a0\u00a0'}› {c.name}
+                </option>
+              )),
+          ])}
         </select>
       </div>
 
@@ -271,9 +304,10 @@ export default function InventoryPage() {
               Estos productos los llenó el catálogo de productos (nombre, marca y categoría). Revisa que estén como los vendes: corrige lo
               necesario y, al guardarlos, salen de esta lista. Si ya están bien, selecciónalos y usa <b>Cambio masivo → Marcar como revisados</b>.
             </p>
-            {canEdit && counts.catalog > 0 && (
+            {canEdit && catalogCount > 0 && (
               <Button size="sm" variant="secondary" icon="select_all" onClick={() => void selectAllCatalog()}>
-                Seleccionar los {counts.catalog}
+                Seleccionar los {catalogCount}
+                {categoryName ? ` de ${categoryName}` : ''}
               </Button>
             )}
           </div>

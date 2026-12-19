@@ -226,7 +226,7 @@ public class ProductCsvService {
             createdIds.add(dto.id());
             return true;
         }
-        catalog.update(existing.id, req);
+        catalog.updateByUser(existing.id, req); // corregido por la tienda en su archivo: si venía del catálogo, queda revisado
         applyStatus(existing.id, r.get("estado"));
         if (stock != null && existing.trackStock && stock.compareTo(existing.stock) != 0) {
             CurrentUser.require(Permission.INVENTARIO_AJUSTAR);
