@@ -24,6 +24,7 @@ export default function MeasureModal({
   const base = product.presentations.find((x) => x.isBase) ?? product.presentations[0]
   const [q, setQ] = useState('')
   const [weighing, setWeighing] = useState(false)
+  const [weighError, setWeighError] = useState('')
   const n = Number(q.replace(',', '.'))
   const ok = n > 0 && n < 100000
   const unit = UNIT_LABELS[product.unit]?.toLowerCase() ?? product.unit.toLowerCase()
@@ -31,10 +32,12 @@ export default function MeasureModal({
   const doWeigh = useCallback(async () => {
     if (!weigh) return
     setWeighing(true)
+    setWeighError('')
     try {
       setQ(String(Math.round((await weigh()) * 1000) / 1000).replace('.', ','))
-    } catch {
-      // Sin cable o sin peso: se escribe a mano (el botón de báscula de la caja muestra el motivo).
+    } catch (e) {
+      // Sin cable o sin peso: se dice por qué y se puede escribir a mano.
+      setWeighError(e instanceof Error && e.message ? e.message : 'No se pudo leer la báscula. Escribe el peso.')
     } finally {
       setWeighing(false)
     }
@@ -84,6 +87,7 @@ export default function MeasureModal({
             </button>
           )}
         </div>
+        {weighError && <p className="text-sm text-warning-ink">{weighError}</p>}
       </form>
     </Modal>
   )

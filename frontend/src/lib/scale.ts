@@ -93,6 +93,7 @@ interface SerialPortLike {
 interface SerialLike {
   requestPort(o?: object): Promise<SerialPortLike>
   getPorts(): Promise<SerialPortLike[]>
+  addEventListener?(type: 'connect' | 'disconnect', cb: (e: Event) => void): void
 }
 
 /** Báscula configurada en ESTE computador: cuál es (identificador USB) y a qué velocidad habla. */
@@ -142,6 +143,7 @@ function saveScaleConfig(c: ScaleConfig) {
 
 /** Olvida la báscula de este computador: la próxima lectura pregunta cuál es y detecta la velocidad. */
 export function forgetScale() {
+  void closeLive()
   try {
     localStorage.removeItem(KEY)
   } catch {
@@ -159,10 +161,12 @@ export function describeScale(c: ScaleConfig | null): string {
  * Error de lectura con su causa. GARBLED = llega basura (otra velocidad); UNREADABLE = llega texto legible que no
  * trae un peso reconocible. `sample` = lo que llegó, para diagnosticar el formato de la báscula.
  */
+type ScaleErrorKind = 'NO_DATA' | 'GARBLED' | 'UNREADABLE' | 'NO_PORT' | 'LOST' | 'BUSY'
+
 export class ScaleError extends Error {
-  readonly kind: 'NO_DATA' | 'GARBLED' | 'UNREADABLE' | 'NO_PORT'
+  readonly kind: ScaleErrorKind
   readonly sample?: string
-  constructor(message: string, kind: 'NO_DATA' | 'GARBLED' | 'UNREADABLE' | 'NO_PORT', sample?: string) {
+  constructor(message: string, kind: ScaleErrorKind, sample?: string) {
     super(message)
     this.kind = kind
     this.sample = sample
@@ -183,7 +187,10 @@ export function bytesSample(bytes: number[]): string {
  */
 async function scalePort(saved: ScaleConfig | null, choose: boolean): Promise<SerialPortLike> {
   const serial = serialApi()
+  watchSerial()
   if (!choose) {
+    // La conexión que ya está abierta es la báscula: no se vuelve a buscar.
+    if (live && !live.lost) return live.port
     const known = await serial.getPorts().catch(() => [] as SerialPortLike[])
     const same =
       saved?.usbVendorId != null
@@ -194,8 +201,166 @@ async function scalePort(saved: ScaleConfig | null, choose: boolean): Promise<Se
   }
   try {
     return await serial.requestPort()
-  } catch {
+  } catch (e) {
+    // Sin un toque reciente el navegador no deja mostrar la lista de puertos (pasa si la báscula se desconectó y
+    // Windows la volvió a conectar como un equipo nuevo).
+    if ((e as Error)?.name === 'SecurityError') {
+      throw new ScaleError('La báscula se desconectó. Toca «Volver a pesar» y elígela otra vez en la lista.', 'NO_PORT')
+    }
     throw new ScaleError('No se eligió la báscula.', 'NO_PORT')
+  }
+}
+
+// ---------------- Conexión que se mantiene abierta ----------------
+//
+// Antes se abría y cerraba el puerto en cada pesada. Al cerrar, Windows baja la señal DTR y muchas básculas USB (y
+// adaptadores USB-serial baratos) se reinician y se vuelven a conectar como un equipo "nuevo": el navegador pierde el
+// permiso y la báscula "desaparece" después de la primera pesada. Ahora el puerto se abre una vez, se lee en segundo
+// plano y cada pesada toma solo lo que llega después de pedirla.
+
+interface Live {
+  port: SerialPortLike
+  opts: SerialOptions
+  /** Bytes que llegaron desde la última vez que se tomaron. */
+  buf: number[]
+  glitches: number
+  lost: boolean
+  reader: ReadableStreamDefaultReader<Uint8Array> | null
+  loop: Promise<void>
+  wake: (() => void) | null
+}
+
+let live: Live | null = null
+/** Hay una pesada en curso en esta pestaña: no se suelta la báscula aunque otra pestaña la pida. */
+let busy = false
+let watching = false
+const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('tp-scale') : null
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+const sameOpts = (a: SerialOptions, b: SerialOptions) =>
+  a.baudRate === b.baudRate && a.dataBits === b.dataBits && a.parity === b.parity && a.stopBits === b.stopBits
+
+/** Escucha cuando la báscula se desconecta y cuando otra pestaña del POS la necesita. */
+function watchSerial() {
+  if (watching) return
+  watching = true
+  serialApi().addEventListener?.('disconnect', (e) => {
+    if (live && (e.target as unknown) === live.port) {
+      live.lost = true
+      live.wake?.()
+      void closeLive()
+    }
+  })
+  channel?.addEventListener('message', (e) => {
+    if (e.data === 'release' && live && !busy) void closeLive()
+  })
+}
+
+/** Lee todo lo que manda la báscula mientras la conexión esté abierta. */
+async function pump(l: Live) {
+  while (!l.lost && l.port.readable) {
+    const reader = l.port.readable.getReader()
+    l.reader = reader
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) {
+          l.lost = true
+          break
+        }
+        if (value) for (const b of value) l.buf.push(b)
+        if (l.buf.length > 600) l.buf = l.buf.slice(-300)
+        l.wake?.()
+      }
+    } catch (e) {
+      // Framing, paridad o "break": la báscula habla a otra velocidad; el puerto sigue abierto y se sigue leyendo.
+      // Cualquier otro error (cable desconectado) termina la conexión.
+      const what = `${(e as Error)?.name ?? ''} ${(e as Error)?.message ?? ''}`
+      if (/Framing|Parity|Break|Buffer/i.test(what)) l.glitches++
+      else l.lost = true
+    } finally {
+      l.reader = null
+      try {
+        reader.releaseLock()
+      } catch {
+        /* ya liberado */
+      }
+      l.wake?.()
+    }
+  }
+  l.lost = true
+  l.wake?.()
+}
+
+async function closeLive() {
+  const l = live
+  if (!l) return
+  live = null
+  l.lost = true
+  await l.reader?.cancel().catch(() => {})
+  await l.loop.catch(() => {})
+  await l.port.close().catch(() => {})
+}
+
+async function openPort(port: SerialPortLike, opts: SerialOptions) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await port.open({ ...opts, bufferSize: 4096 })
+      return
+    } catch (e) {
+      if ((e as Error)?.name === 'InvalidStateError') {
+        // Quedó abierto de antes: se cierra y se vuelve a abrir.
+        await port.close().catch(() => {})
+      } else if (attempt === 0) {
+        // Ocupado: puede tenerlo abierto otra pestaña del POS; se le pide que lo suelte.
+        channel?.postMessage('release')
+      }
+      await sleep(attempt === 0 ? 700 : 1500)
+    }
+  }
+  throw new ScaleError(
+    'No se pudo abrir la báscula: la está usando otra pestaña u otro programa, o se acaba de desconectar. Cierra las otras pestañas del POS, revisa el cable y vuelve a pesar.',
+    'BUSY',
+  )
+}
+
+/** La conexión abierta con esa báscula y esa velocidad; si hay otra, la cierra primero. */
+async function openLive(port: SerialPortLike, opts: SerialOptions): Promise<Live> {
+  if (live && live.port === port && !live.lost && sameOpts(live.opts, opts)) return live
+  const hadOther = !!live
+  await closeLive()
+  if (hadOther) await sleep(150)
+  await openPort(port, opts)
+  const l: Live = { port, opts, buf: [], glitches: 0, lost: false, reader: null, loop: Promise.resolve(), wake: null }
+  l.loop = pump(l)
+  live = l
+  return l
+}
+
+/** Espera datos nuevos de la báscula, como mucho `ms`. */
+function waitData(l: Live, ms: number): Promise<void> {
+  if (l.buf.length || l.lost) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(t)
+      l.wake = null
+      resolve()
+    }
+    const t = setTimeout(done, ms)
+    l.wake = done
+  })
+}
+
+/** Algunas básculas solo mandan el peso cuando se les pide. Sin quedarse esperando si no lo acepta. */
+async function askWeight(port: SerialPortLike) {
+  if (!port.writable || port.writable.locked) return
+  const w = port.writable.getWriter()
+  try {
+    await Promise.race([w.write(new TextEncoder().encode('\x05W\r\n')), sleep(500)])
+  } catch {
+    /* no acepta pedidos: se espera que mande solo */
+  } finally {
+    w.releaseLock()
   }
 }
 
@@ -297,71 +462,65 @@ function messages(bytes: number[]): { done: string[]; tail: string } {
   return { done: parts, tail: cur }
 }
 
-/** Abre el puerto con una configuración y espera un peso; los errores de trama no cortan la lectura. */
+/** Espera un peso en la conexión abierta (la abre si hace falta). Solo cuenta lo que llega después de pedirlo. */
 async function readOnce(port: SerialPortLike, opts: SerialOptions, timeoutMs: number): Promise<ScaleReading> {
-  await port.open({ ...opts, bufferSize: 4096 })
+  const l = await openLive(port, opts)
+  busy = true
+  // Lo que llegó antes de pedir el peso es viejo (el producto anterior): se descarta.
+  l.buf = []
+  l.glitches = 0
   const start = Date.now()
   const deadline = start + timeoutMs
   let bytes: number[] = []
-  let glitches = 0
+  let seen = 0
   let polled = false
   // Peso encontrado: se escucha un momento más por si el precio y el total llegan en las líneas siguientes.
   let found: ScaleReading | null = null
   let foundAt = 0
   try {
-    while (Date.now() < deadline && port.readable) {
-      const reader = port.readable.getReader()
-      try {
-        while (Date.now() < deadline) {
-          if (found && (Date.now() - foundAt > 350 || (found.unitPrice && found.total))) return found
-          // Algunas básculas solo mandan el peso cuando se les pide: si no llega nada, se pregunta una vez.
-          if (!polled && !bytes.length && Date.now() - start > 700 && port.writable) {
-            polled = true
-            const w = port.writable.getWriter()
-            await w.write(new TextEncoder().encode('\x05W\r\n')).catch(() => {})
-            w.releaseLock()
-          }
-          const wait = Math.max(50, Math.min(300, deadline - Date.now()))
-          const got = await Promise.race([reader.read(), new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), wait))])
-          if (got === 'timeout') continue
-          if (got.done) break
-          for (const b of got.value) bytes.push(b)
-          if (bytes.length > 400) bytes = bytes.slice(-200)
-          const { done, tail } = messages(bytes)
-          // El último pedazo puede venir cortado: se lee solo si termina en la unidad.
-          if (/(kg|g|lb)\s*$/i.test(tail)) done.push(tail)
-          for (const msg of done.reverse()) {
-            const ok = msg.replace(/[^\x20-\x7e]/g, '').length / msg.length > 0.9
-            if (!ok) continue
-            const r = parseScaleMessage(msg)
-            if (r.kg !== null && !found) {
-              found = { kg: r.kg }
-              foundAt = Date.now()
-            }
-            if (found) {
-              if (r.unitPrice && !found.unitPrice) found.unitPrice = r.unitPrice
-              if (r.total && !found.total) found.total = r.total
-            }
-          }
-          // Lo ya leído no se vuelve a revisar: se esperan solo las líneas nuevas.
-          if (found) bytes = /(kg|g|lb)\s*$/i.test(tail) ? [] : [...tail].map((c) => c.charCodeAt(0))
-        }
-      } catch (e) {
-        // Framing, paridad o "break": la báscula habla a otra velocidad. El puerto sigue abierto: se sigue leyendo.
-        const what = `${(e as Error)?.name ?? ''} ${(e as Error)?.message ?? ''}`
-        if (!/Framing|Parity|Break|Buffer/i.test(what)) throw e
-        glitches++
-      } finally {
-        await reader.cancel().catch(() => {})
-        reader.releaseLock()
+    while (Date.now() < deadline) {
+      if (found && (Date.now() - foundAt > 350 || (found.unitPrice && found.total))) return found
+      if (l.lost) {
+        if (found) return found
+        throw new ScaleError('La báscula se desconectó. Revisa el cable USB y vuelve a pesar.', 'LOST')
       }
+      if (!polled && !seen && Date.now() - start > 700) {
+        polled = true
+        await askWeight(port)
+      }
+      await waitData(l, Math.max(50, Math.min(300, deadline - Date.now())))
+      if (!l.buf.length) continue
+      const chunk = l.buf
+      l.buf = []
+      seen += chunk.length
+      for (const b of chunk) bytes.push(b)
+      if (bytes.length > 400) bytes = bytes.slice(-200)
+      const { done, tail } = messages(bytes)
+      // El último pedazo puede venir cortado: se lee solo si termina en la unidad.
+      if (/(kg|g|lb)\s*$/i.test(tail)) done.push(tail)
+      for (const msg of done.reverse()) {
+        const ok = msg.replace(/[^\x20-\x7e]/g, '').length / msg.length > 0.9
+        if (!ok) continue
+        const r = parseScaleMessage(msg)
+        if (r.kg !== null && !found) {
+          found = { kg: r.kg }
+          foundAt = Date.now()
+        }
+        if (found) {
+          if (r.unitPrice && !found.unitPrice) found.unitPrice = r.unitPrice
+          if (r.total && !found.total) found.total = r.total
+        }
+      }
+      // Lo ya leído no se vuelve a revisar: se esperan solo las líneas nuevas.
+      if (found) bytes = /(kg|g|lb)\s*$/i.test(tail) ? [] : [...tail].map((c) => c.charCodeAt(0))
     }
   } finally {
-    await port.close().catch(() => {})
+    busy = false
   }
   if (found) return found
+  const glitches = l.glitches
   const sample = bytes.length ? bytesSample(bytes) : undefined
-  if (!bytes.length && !glitches) throw new ScaleError('La báscula no envió un peso. Revisa que esté encendida, conectada y con algo encima.', 'NO_DATA')
+  if (!bytes.length && !glitches) throw new ScaleError('La báscula no envió un peso. Si está en reposo (pantalla apagada), despiértala tocando un botón o poniendo el producto encima, y vuelve a pesar.', 'NO_DATA')
   if (glitches > 0 || readableRatio(bytes) < 0.9) throw new ScaleError('La báscula manda datos a otra velocidad.', 'GARBLED', sample)
   throw new ScaleError('La báscula manda datos legibles, pero sin un peso reconocible.', 'UNREADABLE', sample)
 }
@@ -383,7 +542,7 @@ export async function detectScale(choose = false, onTry?: (label: string) => voi
       saveScaleConfig(config)
       return { kg: reading.kg, reading, config }
     } catch (e) {
-      if (!(e instanceof ScaleError)) throw e
+      if (!(e instanceof ScaleError) || e.kind === 'LOST' || e.kind === 'BUSY') throw e
       if (e.kind === 'UNREADABLE' && !readable) readable = Object.assign(e, { at: describeScale(opts) })
       if (e.kind === 'GARBLED' && !garbled) garbled = e
     }
@@ -424,6 +583,11 @@ export async function readScale(): Promise<ScaleReading> {
   try {
     return await readOnce(port, saved, 3000)
   } catch (e) {
+    if (e instanceof ScaleError && e.kind === 'LOST') {
+      // Se desconectó y volvió a conectarse (el navegador la ve como otro puerto): se busca otra vez y se reintenta.
+      await sleep(1000)
+      return await readOnce(await scalePort(saved, false), saved, 3000)
+    }
     if (e instanceof ScaleError && e.kind === 'GARBLED') return (await detectScale()).reading
     throw e
   }
